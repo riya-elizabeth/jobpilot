@@ -19,61 +19,204 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# ── Global CSS ──────────────────────────────────────────────────────────────
+# UI REDESIGN — Global CSS
 st.markdown("""
 <style>
-html, body, [class*="css"] { font-family: 'Inter', 'Segoe UI', sans-serif; }
+/* ── Base ── */
+html, body, [class*="css"] {
+    font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
+}
+[data-testid="stAppViewContainer"] > .main {
+    background-color: #eef0f4;
+}
+[data-testid="stAppViewContainer"] {
+    background-color: #eef0f4;
+}
+section[data-testid="stMain"] {
+    background-color: #eef0f4;
+}
+#MainMenu, footer, header { visibility: hidden; }
 
-[data-testid="stSidebar"] { background-color: #0f172a; }
-[data-testid="stSidebar"] * { color: #e2e8f0 !important; }
-[data-testid="stSidebar"] hr { border-color: #334155; }
+/* ── Sidebar ── */
+[data-testid="stSidebar"] { background-color: #0b0d12 !important; }
+[data-testid="stSidebar"] * { color: #c8cdd8 !important; }
+[data-testid="stSidebar"] hr { border-color: #1e2333; }
+[data-testid="stSidebar"] .stRadio label {
+    padding: 7px 12px !important;
+    border-radius: 6px !important;
+    margin-bottom: 2px !important;
+    font-size: 0.88rem !important;
+    transition: background 0.15s;
+}
+[data-testid="stSidebar"] .stRadio label:hover {
+    background: #13161f !important;
+}
 
-.page-header { padding: 1.5rem 0 0.5rem 0; border-bottom: 2px solid #e2e8f0; margin-bottom: 1.5rem; }
-.page-header h1 { font-size: 1.8rem; font-weight: 700; color: #0f172a; margin: 0; }
-.page-header p { color: #64748b; margin: 0.3rem 0 0 0; font-size: 0.95rem; }
+/* ── Cards ── */
+.jp-card {
+    background: #ffffff;
+    border: 0.5px solid #eaecf0;
+    border-radius: 9px;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.05);
+    padding: 1.1rem 1.3rem;
+    margin-bottom: 0.8rem;
+}
+.jp-card-accepted {
+    background: #fafff6;
+    border: 0.5px solid #eaecf0;
+    border-left: 3px solid #639922;
+    border-radius: 9px;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.05);
+    padding: 1.1rem 1.3rem;
+    margin-bottom: 0.8rem;
+}
+.jp-card-rejected {
+    background: #fff8f8;
+    border: 0.5px solid #eaecf0;
+    border-left: 3px solid #dc2626;
+    border-radius: 9px;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.05);
+    padding: 1.1rem 1.3rem;
+    margin-bottom: 0.8rem;
+}
+.jp-card-skipped {
+    background: #fafafa;
+    border: 0.5px solid #eaecf0;
+    border-left: 3px solid #94a3b8;
+    border-radius: 9px;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.05);
+    padding: 1.1rem 1.3rem;
+    margin-bottom: 0.8rem;
+}
+.jp-section-card {
+    background: #ffffff;
+    border: 0.5px solid #eaecf0;
+    border-radius: 9px;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.04);
+    padding: 1.2rem 1.4rem;
+    margin-bottom: 1rem;
+}
+.jp-upload-zone {
+    background: #ffffff;
+    border: 1.5px dashed #c8d0e0;
+    border-radius: 9px;
+    padding: 1.4rem 1.4rem 1rem 1.4rem;
+    margin-bottom: 1rem;
+}
 
-.job-title { font-size: 1.1rem; font-weight: 700; color: #0f172a; margin: 0 0 0.2rem 0; }
-.job-meta { font-size: 0.88rem; color: #475569; margin-bottom: 0.5rem; }
+/* ── Page header ── */
+.page-header {
+    padding: 0.8rem 0 0.6rem 0;
+    border-bottom: 1px solid #dde0e6;
+    margin-bottom: 1.4rem;
+}
+.page-header h1 { font-size: 1.55rem; font-weight: 700; color: #0f172a; margin: 0; }
+.page-header p  { color: #64748b; margin: 0.25rem 0 0 0; font-size: 0.88rem; }
 
-.score-badge { display: inline-block; padding: 2px 10px; border-radius: 20px; font-size: 0.8rem; font-weight: 600; margin-left: 0.4rem; }
-.score-high   { background: #dcfce7; color: #166534; }
-.score-medium { background: #fef9c3; color: #854d0e; }
-.score-low    { background: #fee2e2; color: #991b1b; }
+/* ── Topbar ── */
+.jp-topbar {
+    background: #ffffff;
+    border-bottom: 0.5px solid #e2e4e9;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+    padding: 8px 16px;
+    margin-bottom: 1.2rem;
+    border-radius: 9px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+.jp-topbar-left { font-size: 0.82rem; color: #64748b; }
+.jp-topbar-left strong { color: #0f172a; font-size: 0.9rem; }
+.jp-topbar-badge {
+    display: inline-block;
+    padding: 2px 10px;
+    border-radius: 20px;
+    font-size: 0.78rem;
+    font-weight: 500;
+    background: #f1f5f9;
+    color: #475569;
+    margin-left: 8px;
+}
+.jp-topbar-badge-green {
+    background: #dcfce7; color: #166534;
+}
 
+/* ── Typography ── */
+.job-title { font-size: 1.05rem; font-weight: 700; color: #0f172a; margin: 0 0 0.15rem 0; }
+.job-meta  { font-size: 0.85rem; color: #475569; margin-bottom: 0.4rem; }
+.section-label {
+    font-size: 0.72rem; font-weight: 600;
+    text-transform: uppercase; letter-spacing: 0.08em;
+    color: #94a3b8; margin-bottom: 0.5rem;
+}
+
+/* ── Score badges ── */
+.score-badge { display: inline-block; padding: 3px 11px; border-radius: 20px; font-size: 0.8rem; font-weight: 600; margin-left: 0.4rem; }
+.score-high   { background: #eaf3de; color: #3b6d11; }
+.score-medium { background: #e8f3ff; color: #185FA5; }
+.score-low    { background: #f1f5f9; color: #475569; }
+
+/* ── Status badges ── */
 .accepted-badge { display: inline-block; background: #dcfce7; color: #166534; border: 1px solid #86efac; border-radius: 20px; padding: 2px 12px; font-size: 0.82rem; font-weight: 600; }
-.accepted-border { border-left: 4px solid #16a34a !important; }
 
+/* ── Skill chips ── */
 .skill-chip { display: inline-block; background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; border-radius: 6px; padding: 2px 9px; font-size: 0.78rem; font-weight: 500; margin: 2px 3px 2px 0; }
 
-.section-label { font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: #94a3b8; margin-bottom: 0.4rem; }
+/* ── Metric cards ── */
+.metric-card  { background: #ffffff; border: 0.5px solid #eaecf0; border-radius: 9px; padding: 1.1rem 1.4rem; text-align: center; box-shadow: 0 1px 4px rgba(0,0,0,0.04); }
+.metric-value { font-size: 1.9rem; font-weight: 700; color: #0f172a; }
+.metric-label { font-size: 0.83rem; color: #64748b; margin-top: 0.2rem; }
 
-.metric-card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 1.1rem 1.4rem; text-align: center; }
-.metric-value { font-size: 2rem; font-weight: 700; color: #0f172a; }
-.metric-label { font-size: 0.85rem; color: #64748b; margin-top: 0.2rem; }
+/* ── Info box ── */
+.info-box { background: #f0f9ff; border-left: 3px solid #38bdf8; border-radius: 0 8px 8px 0; padding: 0.8rem 1rem; font-size: 0.88rem; color: #0369a1; margin-bottom: 1rem; }
 
-.info-box { background: #f0f9ff; border-left: 4px solid #38bdf8; border-radius: 0 8px 8px 0; padding: 0.8rem 1rem; font-size: 0.9rem; color: #0369a1; margin-bottom: 1rem; }
+/* ── Avatar ── */
+.avatar { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%; background: #e8f3ff; color: #185FA5; font-weight: 700; font-size: 0.9rem; margin-right: 10px; flex-shrink: 0; border: 1px solid #c7dff7; }
 
-.avatar { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 50%; background: #1d4ed8; color: white; font-weight: 700; font-size: 1rem; margin-right: 12px; flex-shrink: 0; }
+/* ── Resume preview (A4 paper style) ── */
+.jp-a4-wrapper { background: #d8dce4; padding: 2rem; border-radius: 9px; }
+.resume-preview-card {
+    background: #fff;
+    max-width: 680px;
+    margin: 0 auto;
+    padding: 2.2rem 2.6rem;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.12);
+    border-radius: 3px;
+}
+.resume-name    { font-size: 1.45rem; font-weight: 700; color: #0f172a; text-align: center; margin-bottom: 0.15rem; }
+.resume-contact { font-size: 0.82rem; color: #64748b; text-align: center; margin-bottom: 1rem; }
+.resume-section {
+    font-size: 0.78rem; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.07em; color: #0f172a;
+    border-bottom: 1px solid #e0e2e6;
+    margin: 1rem 0 0.45rem 0; padding-bottom: 3px;
+}
+.resume-body   { font-size: 0.88rem; color: #1e293b; line-height: 1.6; }
+.resume-bullet { font-size: 0.85rem; color: #334155; margin: 3px 0 3px 1.1rem; }
 
-.resume-preview-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 2rem 2.5rem; margin-bottom: 1rem; box-shadow: 0 1px 4px rgba(0,0,0,0.06); }
-.resume-name { font-size: 1.5rem; font-weight: 700; color: #0f172a; text-align: center; margin-bottom: 0.2rem; }
-.resume-contact { font-size: 0.85rem; color: #64748b; text-align: center; margin-bottom: 1rem; }
-.resume-section { font-size: 0.9rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #1d4ed8; border-bottom: 1.5px solid #bfdbfe; margin: 1rem 0 0.5rem 0; padding-bottom: 3px; }
-.resume-body { font-size: 0.9rem; color: #1e293b; line-height: 1.6; }
-.resume-bullet { font-size: 0.88rem; color: #334155; margin: 2px 0 2px 1.2rem; }
+/* ── Buttons ── */
+.stButton > button[kind="primary"] {
+    background-color: #378ADD; border: none; border-radius: 7px; font-weight: 600;
+}
+.stButton > button[kind="primary"]:hover { background-color: #2d72c4; }
+.stButton > button { border-radius: 7px; font-weight: 500; font-size: 0.85rem; }
 
-.stButton > button[kind="primary"] { background-color: #1d4ed8; border: none; border-radius: 8px; font-weight: 600; }
-.stButton > button[kind="primary"]:hover { background-color: #1e40af; }
-.stButton > button { border-radius: 8px; font-weight: 500; }
-[data-testid="stTextInput"] input, [data-testid="stNumberInput"] input, [data-testid="stTextArea"] textarea { border-radius: 8px; border-color: #e2e8f0; }
-hr { border: none; border-top: 1px solid #e2e8f0; margin: 1rem 0; }
-#MainMenu, footer { visibility: hidden; }
+/* ── Inputs ── */
+[data-testid="stTextInput"] input,
+[data-testid="stNumberInput"] input,
+[data-testid="stTextArea"] textarea {
+    border-radius: 7px; border-color: #e2e8f0; background: #fff;
+}
+hr { border: none; border-top: 0.5px solid #dde0e6; margin: 0.8rem 0; }
 
-/* Red asterisk on required field labels */
+/* ── Red asterisk on required fields ── */
 label[data-testid="stWidgetLabel"] span:last-child { color: #ef4444; }
 
-/* Highlight changed resume content */
+/* ── Highlight changed resume content ── */
 .resume-changed { background: #fef9c3; border-left: 3px solid #f59e0b; padding: 2px 6px; border-radius: 3px; }
+
+/* ── Divider row ── */
+.jp-divider { border: none; border-top: 0.5px solid #eaecf0; margin: 0.6rem 0; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -95,11 +238,25 @@ PREDEFINED_SKILLS = [
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
 def _score_class(score: float) -> str:
-    if score >= 0.65:
-        return "score-high"
-    if score >= 0.45:
-        return "score-medium"
-    return "score-low"
+    if score >= 0.85:
+        return "score-high"    # green
+    if score >= 0.70:
+        return "score-medium"  # blue
+    return "score-low"         # grey
+
+
+# UI REDESIGN — topbar helper
+def _topbar(page_name: str, subtitle: str, right_html: str = "") -> None:
+    st.markdown(f"""
+    <div class="jp-topbar">
+        <div class="jp-topbar-left">
+            <strong>{page_name}</strong>
+            <span style="color:#94a3b8;margin:0 5px">/</span>
+            <span>{subtitle}</span>
+        </div>
+        <div>{right_html}</div>
+    </div>
+    """, unsafe_allow_html=True)
 
 
 def _skill_chips(skills: list[str]) -> str:
@@ -289,11 +446,30 @@ for k, v in defaults.items():
         st.session_state[k] = v
 
 
-# ── Sidebar ──────────────────────────────────────────────────────────────────
+# UI REDESIGN — Sidebar
 with st.sidebar:
-    st.markdown("## 🧭 JobPilot")
-    st.markdown("<p style='font-size:0.82rem;color:#94a3b8;margin-top:-8px'>Smart Job Matcher & Resume Builder</p>", unsafe_allow_html=True)
-    st.markdown("---")
+    # Logo + wordmark
+    st.markdown("""
+    <div style="display:flex;align-items:center;gap:10px;padding:8px 0 4px 0">
+        <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:36px;height:36px;flex-shrink:0">
+          <path d="M32 6 C32 6 50 15 50 32 C50 45 42 53 32 57 C22 53 14 45 14 32 C14 15 32 6 32 6Z"
+                fill="#0d1929" stroke="#2a3550" stroke-width="1"/>
+          <path d="M32 13 C32 13 44 20 44 32 C44 41.5 38.5 47.5 32 50.5
+                   C25.5 47.5 20 41.5 20 32 C20 20 32 13 32 13Z"
+                stroke="#185FA5" stroke-width="0.75" fill="none"/>
+          <path d="M25 30 L32 20 L39 30 L35.5 30 L35.5 42 L28.5 42 L28.5 30 Z" fill="#378ADD"/>
+          <path d="M25 30 L32 20 L35.5 30 Z" fill="#85B7EB" opacity="0.6"/>
+          <circle cx="32" cy="20" r="2" fill="#85B7EB"/>
+        </svg>
+        <div>
+            <span style="font-size:1.1rem;font-weight:700;color:#e8e8e8">Job</span><span style="font-size:1.1rem;font-weight:700;color:#378ADD">Pilot</span>
+            <div style="font-size:0.72rem;color:#64748b;margin-top:1px">Smart job matcher</div>
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+    st.markdown("<hr style='border-color:#1e2333;margin:10px 0'>", unsafe_allow_html=True)
+    st.markdown("<p style='font-size:0.68rem;font-weight:600;text-transform:uppercase;letter-spacing:0.1em;color:#4a5568;margin-bottom:6px'>Navigate</p>", unsafe_allow_html=True)
 
     page = st.radio(
         "Navigation",
@@ -301,42 +477,50 @@ with st.sidebar:
         label_visibility="collapsed",
     )
 
-    st.markdown("---")
-
+    # Adaptive weights — collapsible at bottom of nav
     if st.session_state.weights:
-        st.markdown("<p style='font-size:0.75rem;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;color:#94a3b8'>Scorer Weights</p>", unsafe_allow_html=True)
-        labels = {"w1_embedding": "Semantic Match", "w2_skill": "Skill Overlap",
-                  "w3_salary": "Salary Fit", "w4_location": "Location", "w5_industry": "Industry"}
-        for k, v in st.session_state.weights.items():
-            st.progress(float(v), text=f"{labels.get(k, k)}: {v:.2f}")
+        st.markdown("<hr style='border-color:#1e2333;margin:14px 0 10px 0'>", unsafe_allow_html=True)
+        with st.expander("⚙️ Adaptive Weights", expanded=False):
+            labels = {"w1_embedding": "Semantic", "w2_skill": "Skills",
+                      "w3_salary": "Salary", "w4_location": "Location", "w5_industry": "Industry"}
+            for k, v in st.session_state.weights.items():
+                st.progress(float(v), text=f"{labels.get(k, k)}: {v:.2f}")
 
-    st.markdown("<br>", unsafe_allow_html=True)
+    # Footer stat chips
+    st.markdown("<div style='flex:1'></div>", unsafe_allow_html=True)
+    footer_parts = []
     if st.session_state.jobs:
-        st.markdown(f"<p style='font-size:0.82rem;color:#94a3b8'>Matches: {len(st.session_state.jobs)}</p>", unsafe_allow_html=True)
+        footer_parts.append(f"<span style='background:#1e2333;padding:2px 8px;border-radius:10px;font-size:0.72rem;color:#94a3b8'>{len(st.session_state.jobs)} matches</span>")
     if st.session_state.accepted_jobs:
-        st.markdown(f"<p style='font-size:0.82rem;color:#94a3b8'>Accepted: {len(st.session_state.accepted_jobs)}</p>", unsafe_allow_html=True)
-    if st.session_state.resumes:
-        st.markdown(f"<p style='font-size:0.82rem;color:#94a3b8'>Resumes: {len(st.session_state.resumes)}</p>", unsafe_allow_html=True)
+        footer_parts.append(f"<span style='background:#1e2333;padding:2px 8px;border-radius:10px;font-size:0.72rem;color:#94a3b8'>{len(st.session_state.accepted_jobs)} accepted</span>")
     if st.session_state.feedback_count:
-        st.markdown(f"<p style='font-size:0.82rem;color:#94a3b8'>Feedback rounds: {st.session_state.feedback_count}</p>", unsafe_allow_html=True)
+        footer_parts.append(f"<span style='background:#1e2333;padding:2px 8px;border-radius:10px;font-size:0.72rem;color:#94a3b8'>{st.session_state.feedback_count} feedback</span>")
+    if footer_parts:
+        st.markdown(f"<hr style='border-color:#1e2333;margin:14px 0 8px 0'><div style='display:flex;flex-wrap:wrap;gap:5px'>{''.join(footer_parts)}</div>", unsafe_allow_html=True)
 
 
 # ═══════════════════════════════════════════════════════════════════════════
 # PAGE 1 — Profile Setup
 # ═══════════════════════════════════════════════════════════════════════════
 if page == "Profile Setup":
-    st.markdown('<div class="page-header"><h1>Your Profile</h1><p>Tell us about yourself. The more detail you provide, the better your matches.</p></div>', unsafe_allow_html=True)
+    # UI REDESIGN — topbar
+    resume_parsed = bool(st.session_state.get("parsed_resume_filename"))
+    right = '<span class="jp-topbar-badge jp-topbar-badge-green">✓ Resume parsed</span>' if resume_parsed else ""
+    _topbar("Profile Setup", "Your profile", right)
 
-    # Resume upload
+    st.markdown('<div class="page-header"><h1>Your Profile</h1><p>The more detail you provide, the better your matches.</p></div>', unsafe_allow_html=True)
+
+    # UI REDESIGN — upload zone
+    st.markdown('<div class="jp-upload-zone">', unsafe_allow_html=True)
+    st.markdown('<p class="section-label" style="margin-bottom:6px">📄 Resume Upload</p>', unsafe_allow_html=True)
     col_up, col_tip = st.columns([1, 1])
     with col_up:
-        st.markdown('<p class="section-label">Resume Upload</p>', unsafe_allow_html=True)
         uploaded = st.file_uploader(
             "Upload your resume to auto-fill the form below",
             type=["pdf"],
             label_visibility="collapsed",
         )
-        st.caption("📄 PDF only · Digitally created (not scanned) · Multi-page supported · Export Word/Google Docs as PDF first")
+        st.caption("PDF only · Digitally created · Multi-page supported · Export Word/Google Docs as PDF first")
         if uploaded:
             # Only parse once per file — track by filename to prevent infinite rerun loop
             if uploaded.name != st.session_state.get("parsed_resume_filename"):
@@ -363,13 +547,14 @@ if page == "Profile Setup":
                         st.warning(f"Could not auto-parse resume: {e}")
 
     with col_tip:
-        st.markdown('<div class="info-box"><strong>How it works</strong><br>Upload your PDF and we extract your skills, experience, and target roles automatically. You can review and edit every field before searching.</div>', unsafe_allow_html=True)
+        st.markdown('<div class="info-box"><strong>How it works</strong><br>Upload your PDF and we extract your skills, experience, and target roles automatically. Review and edit every field before searching.</div>', unsafe_allow_html=True)
+    st.markdown('</div>', unsafe_allow_html=True)
 
-    st.markdown("---")
-    st.markdown("<p style='font-size:0.85rem;color:#64748b'>Fields marked <span style='color:#ef4444;font-weight:700'>*</span> are required before searching.</p>", unsafe_allow_html=True)
+    st.markdown("<p style='font-size:0.83rem;color:#64748b;margin-bottom:0.8rem'>Fields marked <span style='color:#ef4444;font-weight:700'>*</span> are required before searching.</p>", unsafe_allow_html=True)
     p = st.session_state.profile
 
-    # About You
+    # UI REDESIGN — About You section card
+    st.markdown('<div class="jp-section-card">', unsafe_allow_html=True)
     st.markdown('<p class="section-label">About You</p>', unsafe_allow_html=True)
     col1, col2 = st.columns(2)
     with col1:
@@ -413,9 +598,10 @@ if page == "Profile Setup":
         else:
             st.caption("No skills selected yet.")
 
-    st.markdown("---")
+    st.markdown('</div>', unsafe_allow_html=True)  # close About You card
 
-    # Job Preferences
+    # UI REDESIGN — Job Preferences section card
+    st.markdown('<div class="jp-section-card">', unsafe_allow_html=True)
     st.markdown('<p class="section-label">Job Preferences</p>', unsafe_allow_html=True)
     col3, col4 = st.columns(2)
     with col3:
@@ -426,10 +612,10 @@ if page == "Profile Setup":
     with col4:
         excluded_industries = st.text_input("Excluded Industries", value=", ".join(p.get("excluded_industries", [])), placeholder="defense, military...")
         min_company_size = st.number_input("Min Company Size (employees, 0 = any)", min_value=0, value=int(p.get("min_company_size", 0)), step=10)
+    st.markdown('</div>', unsafe_allow_html=True)  # close Job Preferences card
 
-    st.markdown("---")
-
-    # Filters
+    # UI REDESIGN — Filters section card
+    st.markdown('<div class="jp-section-card">', unsafe_allow_html=True)
     st.markdown('<p class="section-label">Filters</p>', unsafe_allow_html=True)
     col_a, col_b, col_c = st.columns(3)
     with col_a:
@@ -438,6 +624,7 @@ if page == "Profile Setup":
         exclude_senior = st.checkbox("Exclude Senior / Staff titles", value=p.get("exclude_senior", False))
     with col_c:
         exclude_junior = st.checkbox("Exclude Junior / Entry titles", value=p.get("exclude_junior", False))
+    st.markdown('</div>', unsafe_allow_html=True)  # close Filters card
 
     st.markdown("<br>", unsafe_allow_html=True)
 
@@ -503,6 +690,10 @@ if page == "Profile Setup":
 # PAGE 2 — Job Matches
 # ═══════════════════════════════════════════════════════════════════════════
 elif page == "Job Matches":
+    # UI REDESIGN — topbar with match count badge
+    match_badge = f'<span class="jp-topbar-badge">{len(st.session_state.jobs)} matches loaded</span>' if st.session_state.jobs else ""
+    _topbar("Job Matches", "Ranked results", match_badge)
+
     st.markdown('<div class="page-header"><h1>Your Top Matches</h1><p>Ranked by semantic fit, skill overlap, salary, and location. Accept, reject, or skip to teach the system your preferences.</p></div>', unsafe_allow_html=True)
 
     col_refresh, col_download, _ = st.columns([1.2, 1.2, 5])
@@ -563,54 +754,54 @@ elif page == "Job Matches":
             has_resume  = job_id in st.session_state.resume_job_ids
             is_actioned = is_accepted or is_rejected or is_skipped
 
+            # UI REDESIGN — card class based on action state
             score_pct = int(job["score"] * 100)
             sc = _score_class(job["score"])
             salary_str = (
                 f"${job['salary_min']:,.0f} – ${job['salary_max']:,.0f}" if job.get("salary_max")
                 else (f"${job['salary_min']:,.0f}+" if job.get("salary_min") else "Salary not listed")
             )
-            remote_badge = "🌐 Remote" if job.get("remote") else f"📍 {job.get('location', 'Location not listed')}"
+            remote_str = "Remote" if job.get("remote") else job.get("location", "Location not listed")
 
-            # Card left-border color based on action taken
             if is_accepted:
-                border_style = "border-left: 4px solid #16a34a; padding-left: 12px;"
+                card_class = "jp-card-accepted"
             elif is_rejected:
-                border_style = "border-left: 4px solid #dc2626; padding-left: 12px;"
+                card_class = "jp-card-rejected"
             elif is_skipped:
-                border_style = "border-left: 4px solid #94a3b8; padding-left: 12px;"
+                card_class = "jp-card-skipped"
             else:
-                border_style = ""
-            st.markdown(f'<div style="{border_style}">', unsafe_allow_html=True)
+                card_class = "jp-card"
 
+            if is_accepted:
+                status_html = '<span class="accepted-badge">✓ Accepted</span>'
+            elif is_rejected:
+                status_html = '<span style="display:inline-block;background:#fee2e2;color:#991b1b;border:1px solid #fca5a5;border-radius:20px;padding:2px 12px;font-size:0.82rem;font-weight:600">✗ Rejected</span>'
+            elif is_skipped:
+                status_html = '<span style="display:inline-block;background:#f1f5f9;color:#64748b;border:1px solid #cbd5e1;border-radius:20px;padding:2px 12px;font-size:0.82rem;font-weight:600">⏭ Skipped</span>'
+            else:
+                status_html = ""
+
+            is_new = job_id in st.session_state.new_job_ids
+            new_badge = '<span style="display:inline-block;background:#dcfce7;color:#15803d;border:1px solid #86efac;border-radius:20px;padding:2px 9px;font-size:0.78rem;font-weight:600;margin-left:4px">🆕 New</span>' if is_new else ""
+
+            st.markdown(f'<div class="{card_class}">', unsafe_allow_html=True)
             col_info, col_actions = st.columns([4, 1])
             with col_info:
-                if is_accepted:
-                    status_html = '<span class="accepted-badge">✓ Accepted</span>'
-                elif is_rejected:
-                    status_html = '<span style="display:inline-block;background:#fee2e2;color:#991b1b;border:1px solid #fca5a5;border-radius:20px;padding:2px 12px;font-size:0.82rem;font-weight:600">✗ Rejected</span>'
-                elif is_skipped:
-                    status_html = '<span style="display:inline-block;background:#f1f5f9;color:#64748b;border:1px solid #cbd5e1;border-radius:20px;padding:2px 12px;font-size:0.82rem;font-weight:600">⏭ Skipped</span>'
-                else:
-                    status_html = ""
-
-                is_new = job_id in st.session_state.new_job_ids
-                new_badge = '<span style="display:inline-block;background:#dcfce7;color:#15803d;border:1px solid #86efac;border-radius:20px;padding:2px 9px;font-size:0.78rem;font-weight:600;margin-left:4px">🆕 New</span>' if is_new else ""
                 st.markdown(f"""
-                <div style="margin-bottom:0.3rem">
+                <div style="margin-bottom:0.25rem">
                     <span class="job-title">{job['title']}</span>
                     <span class="score-badge {sc}">{score_pct}% match</span>
-                    {new_badge}
-                    {status_html}
+                    {new_badge}&nbsp;{status_html}
                 </div>
                 <div class="job-meta">
-                    <span>🏢 {job['company']}</span> &nbsp;
-                    <span>{remote_badge}</span> &nbsp;
-                    <span>💰 {salary_str}</span>
+                    🏢 <strong style="color:#374151">{job['company']}</strong> &nbsp;·&nbsp;
+                    {"🌐 " if job.get("remote") else "📍 "}{remote_str} &nbsp;·&nbsp;
+                    💰 {salary_str}
                 </div>
                 """, unsafe_allow_html=True)
 
                 if job.get("matched_skills"):
-                    st.markdown(_skill_chips(job["matched_skills"][:8]), unsafe_allow_html=True)
+                    st.markdown(_skill_chips(job["matched_skills"][:6]), unsafe_allow_html=True)
 
                 with st.expander("Why ranked here?"):
                     st.write(job.get("explanation", "No explanation available."))
@@ -621,12 +812,11 @@ elif page == "Job Matches":
                     st.markdown(f"[View Job Posting ↗]({job['url']})")
 
             with col_actions:
-                st.markdown("<div style='height:0.4rem'></div>", unsafe_allow_html=True)
+                st.markdown("<div style='height:0.3rem'></div>", unsafe_allow_html=True)
 
                 if is_actioned:
-                    # Show locked action label — no buttons
                     if is_accepted:
-                        st.markdown("<p style='color:#16a34a;font-size:0.82rem;font-weight:600;text-align:center;margin:0'>✓ Accepted</p>", unsafe_allow_html=True)
+                        st.markdown("<p style='color:#3b6d11;font-size:0.82rem;font-weight:600;text-align:center;margin:0'>✓ Accepted</p>", unsafe_allow_html=True)
                     elif is_rejected:
                         st.markdown("<p style='color:#dc2626;font-size:0.82rem;font-weight:600;text-align:center;margin:0'>✗ Rejected</p>", unsafe_allow_html=True)
                     elif is_skipped:
@@ -667,17 +857,19 @@ elif page == "Job Matches":
                             st.rerun()
 
             st.markdown('</div>', unsafe_allow_html=True)
-            st.markdown("<hr>", unsafe_allow_html=True)
 
 
 # ═══════════════════════════════════════════════════════════════════════════
 # PAGE 3 — Accepted Jobs
 # ═══════════════════════════════════════════════════════════════════════════
 elif page == "Accepted Jobs":
-    st.markdown('<div class="page-header"><h1>Accepted Jobs</h1><p>Roles you\'ve accepted. Generate a tailored resume for any of them.</p></div>', unsafe_allow_html=True)
+    # UI REDESIGN — topbar
+    _topbar("Accepted Jobs", f"{len(st.session_state.accepted_jobs)} roles")
+
+    st.markdown('<div class="page-header"><h1>Accepted Jobs</h1><p>Roles you\'ve saved. Generate a tailored resume for any of them.</p></div>', unsafe_allow_html=True)
 
     if not st.session_state.accepted_jobs:
-        st.markdown('<div class="info-box">No accepted jobs yet. Go to <strong>Job Matches</strong> and click <strong>✅ Accept</strong> on roles you like.</div>', unsafe_allow_html=True)
+        st.markdown('<div style="text-align:center;padding:3rem 0;color:#94a3b8"><div style="font-size:2rem;margin-bottom:0.5rem">📋</div><div style="font-weight:600;color:#64748b">No accepted jobs yet</div><div style="font-size:0.88rem;margin-top:0.3rem">Go to <strong>Job Matches</strong> and click ✅ Accept on roles you like</div></div>', unsafe_allow_html=True)
     else:
         for job in st.session_state.accepted_jobs:
             job_id = job["job_id"]
@@ -688,34 +880,33 @@ elif page == "Accepted Jobs":
                 else (f"${job['salary_min']:,.0f}+" if job.get("salary_min") else "Salary not listed")
             )
 
-            col_av, col_info = st.columns([0.08, 0.92])
+            # UI REDESIGN — clean list rows with avatar
+            st.markdown('<div class="jp-card" style="border-left:3px solid #378ADD">', unsafe_allow_html=True)
+            col_av, col_info, col_btn = st.columns([0.06, 0.72, 0.22])
             with col_av:
                 st.markdown(_avatar(job.get("company", "?")), unsafe_allow_html=True)
             with col_info:
                 st.markdown(f"""
-                <div style="margin-bottom:0.2rem">
+                <div style="margin-bottom:0.15rem">
                     <span class="job-title">{job['title']}</span>
                     <span class="score-badge {sc}">{score_pct}% match</span>
                 </div>
                 <div class="job-meta">
-                    🏢 {job['company']} &nbsp; 💰 {salary_str} &nbsp; 🕐 Accepted {job.get('accepted_at', '')}
+                    🏢 <strong style="color:#374151">{job['company']}</strong> &nbsp;·&nbsp;
+                    💰 {salary_str} &nbsp;·&nbsp;
+                    🕐 {job.get('accepted_at', '')}
                 </div>
                 """, unsafe_allow_html=True)
-
-            with st.expander("View Job Description"):
-                st.write(job.get("description", job.get("explanation", "No description available.")))
-
-            col_btn, _ = st.columns([1, 4])
             with col_btn:
                 already_generated = job_id in st.session_state.resumes
-                btn_label = "🔄 Regenerate Resume" if already_generated else "📄 Generate Resume"
-                if st.button(btn_label, key=f"gen_accepted_{job_id}", type="primary"):
+                btn_label = "🔄 Regenerate" if already_generated else "📄 Generate Resume"
+                if st.button(btn_label, key=f"gen_accepted_{job_id}", type="primary", use_container_width=True):
                     with st.spinner("Generating tailored resume..."):
                         pdf_bytes, resume_data = _generate_resume_api(job)
                         if pdf_bytes:
                             st.session_state.resumes[job_id] = {
                                 "pdf_bytes": pdf_bytes,
-                                "resume_text": {},
+                                "resume_text": resume_data or {},
                                 "job_title": job["title"],
                                 "company": job["company"],
                                 "timestamp": datetime.now().strftime("%b %d, %Y %H:%M"),
@@ -723,73 +914,86 @@ elif page == "Accepted Jobs":
                             st.session_state.preview_resume_id = job_id
                             st.success("Resume ready! Go to **My Resumes** to preview and download.")
 
-            st.markdown("<hr>", unsafe_allow_html=True)
+            with st.expander("View Job Description"):
+                st.write(job.get("description", job.get("explanation", "No description available.")))
+            st.markdown('</div>', unsafe_allow_html=True)
 
 
 # ═══════════════════════════════════════════════════════════════════════════
 # PAGE 4 — My Resumes
 # ═══════════════════════════════════════════════════════════════════════════
 elif page == "My Resumes":
-    st.markdown('<div class="page-header"><h1>My Resumes</h1><p>All your generated resumes in one place. Preview, edit, or download.</p></div>', unsafe_allow_html=True)
+    # UI REDESIGN — topbar
+    _topbar("My Resumes", f"{len(st.session_state.resumes)} generated")
+
+    st.markdown('<div class="page-header"><h1>My Resumes</h1><p>All your AI-tailored resumes. Preview, edit, or download.</p></div>', unsafe_allow_html=True)
 
     if not st.session_state.resumes:
-        st.markdown('<div class="info-box">No resumes generated yet. Accept a job, then click <strong>📄 Generate Resume</strong>.</div>', unsafe_allow_html=True)
+        st.markdown('<div style="text-align:center;padding:3rem 0;color:#94a3b8"><div style="font-size:2rem;margin-bottom:0.5rem">📄</div><div style="font-weight:600;color:#64748b">No resumes yet</div><div style="font-size:0.88rem;margin-top:0.3rem">Accept a job and click <strong>Generate Resume</strong></div></div>', unsafe_allow_html=True)
     else:
-        for job_id, resume in st.session_state.resumes.items():
-            col_info, col_actions = st.columns([3, 1])
-            with col_info:
-                st.markdown(f"""
-                <div style="margin-bottom:0.2rem">
-                    <span class="job-title">{resume['job_title']}</span>
-                </div>
-                <div class="job-meta">
-                    🏢 {resume['company']} &nbsp; 🕐 Generated {resume['timestamp']}
-                </div>
-                """, unsafe_allow_html=True)
-
-            with col_actions:
-                if st.button("👁 Preview", key=f"preview_{job_id}", use_container_width=True):
-                    st.session_state.preview_resume_id = job_id
-                    st.info("Go to **Resume Preview** to view.")
-
-                st.download_button(
-                    "⬇️ Download PDF",
-                    data=resume["pdf_bytes"],
-                    file_name=f"resume_{resume['job_title'].replace(' ', '_')[:30]}_{resume['company'][:20]}.pdf",
-                    mime="application/pdf",
-                    key=f"dl_{job_id}",
-                    use_container_width=True,
-                )
-
-                # Regenerate for accepted jobs
-                accepted_job = next((j for j in st.session_state.accepted_jobs if j["job_id"] == job_id), None)
-                if accepted_job and st.button("🔄 Regenerate", key=f"regen_{job_id}", use_container_width=True):
-                    with st.spinner("Regenerating..."):
-                        pdf_bytes, resume_data = _generate_resume_api(accepted_job)
-                        if pdf_bytes:
-                            st.session_state.resumes[job_id]["pdf_bytes"] = pdf_bytes
-                            st.session_state.resumes[job_id]["resume_text"] = resume_data or {}
-                            st.session_state.resumes[job_id]["timestamp"] = datetime.now().strftime("%b %d, %Y %H:%M")
-                            st.success("Regenerated!")
-                            st.rerun()
-
-            st.markdown("<hr>", unsafe_allow_html=True)
+        # UI REDESIGN — 2-column card grid
+        resume_items = list(st.session_state.resumes.items())
+        for row_start in range(0, len(resume_items), 2):
+            col_left, col_right = st.columns(2)
+            for col, idx in zip([col_left, col_right], [row_start, row_start + 1]):
+                if idx >= len(resume_items):
+                    break
+                job_id, resume = resume_items[idx]
+                with col:
+                    st.markdown('<div class="jp-card">', unsafe_allow_html=True)
+                    st.markdown(f"""
+                    <div style="margin-bottom:0.2rem">
+                        <span class="job-title" style="font-size:0.95rem">{resume['job_title']}</span>
+                    </div>
+                    <div class="job-meta">
+                        🏢 {resume['company']}<br>
+                        🕐 Generated {resume['timestamp']}
+                    </div>
+                    """, unsafe_allow_html=True)
+                    btn1, btn2 = st.columns(2)
+                    with btn1:
+                        if st.button("👁 Preview", key=f"preview_{job_id}", use_container_width=True):
+                            st.session_state.preview_resume_id = job_id
+                            st.info("Go to **Resume Preview**.")
+                    with btn2:
+                        st.download_button(
+                            "⬇️ Download",
+                            data=resume["pdf_bytes"],
+                            file_name=f"resume_{resume['job_title'].replace(' ', '_')[:30]}_{resume['company'][:20]}.pdf",
+                            mime="application/pdf",
+                            key=f"dl_{job_id}",
+                            use_container_width=True,
+                        )
+                    accepted_job = next((j for j in st.session_state.accepted_jobs if j["job_id"] == job_id), None)
+                    if accepted_job:
+                        if st.button("🔄 Regenerate", key=f"regen_{job_id}", use_container_width=True):
+                            with st.spinner("Regenerating..."):
+                                pdf_bytes, resume_data = _generate_resume_api(accepted_job)
+                                if pdf_bytes:
+                                    st.session_state.resumes[job_id]["pdf_bytes"] = pdf_bytes
+                                    st.session_state.resumes[job_id]["resume_text"] = resume_data or {}
+                                    st.session_state.resumes[job_id]["timestamp"] = datetime.now().strftime("%b %d, %Y %H:%M")
+                                    st.success("Regenerated!")
+                                    st.rerun()
+                    st.markdown('</div>', unsafe_allow_html=True)
 
 
 # ═══════════════════════════════════════════════════════════════════════════
 # PAGE 5 — Resume Preview
 # ═══════════════════════════════════════════════════════════════════════════
 elif page == "Resume Preview":
-    st.markdown('<div class="page-header"><h1>Resume Preview</h1><p>Review your tailored resume before downloading. Edit the text if needed.</p></div>', unsafe_allow_html=True)
+    # UI REDESIGN — topbar
+    _topbar("Resume Preview", "Review before downloading")
+
+    st.markdown('<div class="page-header"><h1>Resume Preview</h1><p>Review your tailored resume. Edit the text if needed, then download.</p></div>', unsafe_allow_html=True)
 
     if not st.session_state.resumes:
-        st.markdown('<div class="info-box">No resumes generated yet. Go to <strong>Accepted Jobs</strong> or <strong>Job Matches</strong> and generate a resume.</div>', unsafe_allow_html=True)
+        st.markdown('<div style="text-align:center;padding:3rem 0;color:#94a3b8"><div style="font-size:2rem;margin-bottom:0.5rem">👁</div><div style="font-weight:600;color:#64748b">Nothing to preview yet</div><div style="font-size:0.88rem;margin-top:0.3rem">Go to <strong>Accepted Jobs</strong> or <strong>Job Matches</strong> and generate a resume.</div></div>', unsafe_allow_html=True)
     else:
         # Determine which resume to show
         preview_id = st.session_state.preview_resume_id
         resume_ids = list(st.session_state.resumes.keys())
 
-        # Selector if multiple resumes
         if len(resume_ids) > 1:
             options = {rid: f"{st.session_state.resumes[rid]['job_title']} @ {st.session_state.resumes[rid]['company']}" for rid in resume_ids}
             selected_id = st.selectbox(
@@ -803,23 +1007,9 @@ elif page == "Resume Preview":
 
         resume = st.session_state.resumes[selected_id]
 
-        # Header row
-        col_title, col_dl = st.columns([3, 1])
-        with col_title:
-            st.markdown(f"**{resume['job_title']}** at **{resume['company']}** · Generated {resume['timestamp']}")
-        with col_dl:
-            st.download_button(
-                "⬇️ Download PDF",
-                data=resume["pdf_bytes"],
-                file_name=f"resume_{resume['job_title'].replace(' ','_')[:30]}.pdf",
-                mime="application/pdf",
-                type="primary",
-                use_container_width=True,
-            )
+        # UI REDESIGN — context line + download below preview
+        st.markdown(f"<p style='color:#64748b;font-size:0.88rem;margin-bottom:1rem'>Previewing resume for <strong>{resume['job_title']}</strong> at <strong>{resume['company']}</strong> · Generated {resume['timestamp']}</p>", unsafe_allow_html=True)
 
-        st.markdown("<br>", unsafe_allow_html=True)
-
-        # Feature 8: styled preview if resume_text dict available; otherwise show download note
         resume_data = resume.get("resume_text")
         if resume_data and isinstance(resume_data, dict) and resume_data.get("contact_header"):
             col_preview, col_edit = st.columns([1, 1])
@@ -831,19 +1021,41 @@ elif page == "Resume Preview":
                         original_text = _extract_pdf_text(st.session_state.uploaded_pdf_bytes)
                     except Exception:
                         pass
+                # UI REDESIGN — A4 paper wrapper
+                st.markdown('<div class="jp-a4-wrapper">', unsafe_allow_html=True)
                 st.markdown(_resume_preview_html(resume_data, original_text), unsafe_allow_html=True)
+                st.markdown('</div>', unsafe_allow_html=True)
+                # Download sits below the preview
+                st.download_button(
+                    "⬇️ Download PDF",
+                    data=resume["pdf_bytes"],
+                    file_name=f"resume_{resume['job_title'].replace(' ','_')[:30]}.pdf",
+                    mime="application/pdf",
+                    type="primary",
+                    use_container_width=True,
+                )
             with col_edit:
-                st.markdown('<p class="section-label">Edit Before Downloading</p>', unsafe_allow_html=True)
+                st.markdown('<p class="section-label">Edit before downloading</p>', unsafe_allow_html=True)
                 plain_text = _resume_to_text(resume_data)
                 edited = st.text_area(
                     "Edit resume text",
                     value=plain_text,
-                    height=600,
+                    height=620,
                     label_visibility="collapsed",
                 )
-                st.caption("Edits shown here are for your review only — the PDF download reflects the AI-generated version.")
+                st.caption(f"{len(edited)} chars · Edits here are for review only — the PDF reflects the AI-generated version.")
         else:
-            st.markdown('<div class="info-box">Resume PDF generated. Download it above to view the full formatted version.<br><br>💡 <em>To see the in-app preview, resumes generated via Accepted Jobs will show a styled preview here in a future update.</em></div>', unsafe_allow_html=True)
+            col_dl, _ = st.columns([1, 3])
+            with col_dl:
+                st.download_button(
+                    "⬇️ Download PDF",
+                    data=resume["pdf_bytes"],
+                    file_name=f"resume_{resume['job_title'].replace(' ','_')[:30]}.pdf",
+                    mime="application/pdf",
+                    type="primary",
+                    use_container_width=True,
+                )
+            st.markdown('<div class="info-box">Resume PDF generated. Download above to view the formatted version.</div>', unsafe_allow_html=True)
 
         st.caption("Review this resume carefully before sending. AI-generated content should be verified for accuracy.")
 
@@ -852,6 +1064,9 @@ elif page == "Resume Preview":
 # PAGE 6 — Market Analytics
 # ═══════════════════════════════════════════════════════════════════════════
 elif page == "Market Analytics":
+    # UI REDESIGN — topbar
+    _topbar("Market Analytics", "42,000+ indexed postings")
+
     st.markdown('<div class="page-header"><h1>Market Analytics</h1><p>Aggregate insights from 42,000+ indexed job postings.</p></div>', unsafe_allow_html=True)
 
     try:
@@ -878,21 +1093,27 @@ elif page == "Market Analytics":
 
     st.markdown("<br>", unsafe_allow_html=True)
 
+    # UI REDESIGN — chart cards
     col_skills, col_salary = st.columns(2)
     with col_skills:
+        st.markdown('<div class="jp-section-card">', unsafe_allow_html=True)
         st.markdown('<p class="section-label">Top In-Demand Skills</p>', unsafe_allow_html=True)
         if data.get("top_skills"):
             import pandas as pd
-            st.bar_chart(pd.DataFrame(data["top_skills"]).set_index("skill")["count"], height=320)
+            st.bar_chart(pd.DataFrame(data["top_skills"]).set_index("skill")["count"], height=300)
+        st.markdown('</div>', unsafe_allow_html=True)
 
     with col_salary:
+        st.markdown('<div class="jp-section-card">', unsafe_allow_html=True)
         st.markdown('<p class="section-label">Salary Distribution</p>', unsafe_allow_html=True)
         if data.get("salary_distribution"):
             import pandas as pd
-            st.bar_chart(pd.DataFrame(data["salary_distribution"]).set_index("range")["count"], height=320)
+            st.bar_chart(pd.DataFrame(data["salary_distribution"]).set_index("range")["count"], height=300)
+        st.markdown('</div>', unsafe_allow_html=True)
 
-    st.markdown("---")
+    st.markdown('<div class="jp-section-card">', unsafe_allow_html=True)
     st.markdown('<p class="section-label">Jobs by Location (Top 15)</p>', unsafe_allow_html=True)
     if data.get("jobs_by_location"):
         import pandas as pd
-        st.bar_chart(pd.DataFrame(data["jobs_by_location"]).set_index("location")["count"], height=280)
+        st.bar_chart(pd.DataFrame(data["jobs_by_location"]).set_index("location")["count"], height=260)
+    st.markdown('</div>', unsafe_allow_html=True)
