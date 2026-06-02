@@ -68,6 +68,7 @@ class ResumeRequest(BaseModel):
     profile: UserProfile
     job: dict
     matched_skills: list[str]
+    original_resume_text: Optional[str] = None  # raw text from uploaded PDF
 
 
 class AnalyticsResponse(BaseModel):

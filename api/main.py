@@ -2,6 +2,8 @@
 import logging
 import os
 from contextlib import asynccontextmanager
+from dotenv import load_dotenv
+load_dotenv()  # Load .env before any module-level API clients are initialized
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware

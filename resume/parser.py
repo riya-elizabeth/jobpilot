@@ -12,26 +12,27 @@ import pdfplumber
 
 logger = logging.getLogger(__name__)
 
-client = anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY", ""))
+def _get_client():
+    return anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY", ""))
 
 PARSE_PROMPT = """You are a resume parser. Extract structured information from the resume text below.
 
 Return ONLY valid JSON with exactly these fields (no markdown, no explanation):
-{
+{{
   "name": "full name or empty string",
   "current_title": "most recent job title or empty string",
-  "skills": ["skill1", "skill2", ...],
+  "skills": ["skill1", "skill2"],
   "years_experience": 0,
   "education": "highest degree and institution or empty string",
   "target_roles": ["role1", "role2"],
   "summary": "2-3 sentence professional summary"
-}
+}}
 
 Rules:
 - skills: include ALL technical skills (languages, frameworks, tools, platforms, certifications)
 - years_experience: integer, total professional years (0 for students/recent grads)
 - target_roles: infer 2-3 likely target roles from background if not stated
-- Return valid JSON only — no markdown fences
+- Return valid JSON only — no markdown fences, no extra text
 
 Resume text:
 {resume_text}"""
@@ -63,7 +64,7 @@ def parse_resume(pdf_bytes: bytes) -> dict:
     truncated = raw_text[:3000]
 
     try:
-        response = client.messages.create(
+        response = _get_client().messages.create(
             model="claude-haiku-4-5-20251001",  # fast + cheap for parsing
             max_tokens=1024,
             messages=[{
@@ -72,9 +73,13 @@ def parse_resume(pdf_bytes: bytes) -> dict:
             }],
         )
         content = response.content[0].text.strip()
-        # Strip markdown fences if present
-        content = re.sub(r"^```[a-z]*\n?", "", content)
-        content = re.sub(r"\n?```$", "", content)
+        # Extract JSON block robustly — handles markdown fences and trailing text
+        start = content.find("{")
+        end = content.rfind("}") + 1
+        if start == -1 or end == 0:
+            logger.error("No JSON object found in Claude response")
+            return _empty_profile()
+        content = content[start:end]
         profile = json.loads(content)
         # Ensure list fields are lists
         profile["skills"] = list(profile.get("skills") or [])

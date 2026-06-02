@@ -16,6 +16,8 @@ JUNIOR_KEYWORDS = {"junior", "entry", "entry-level", "associate", "intern", "int
 DEFENSE_INDUSTRIES = {"defense", "defence", "military", "aerospace", "government contractor"}
 # Contract/temp job types (visa-incompatible)
 CONTRACT_JOB_TYPES = {"contract", "temp", "temporary", "freelance", "part-time"}
+# Non-English job title patterns — German/European job boards in the dataset
+NON_ENGLISH_PATTERNS = re.compile(r'\(m/w/d\)|\(m/f/d\)|\(w/m/d\)|GmbH\b|AG\b|Vollzeit|Teilzeit|suchen\s|für\s', re.IGNORECASE)
 
 
 def _title_contains(title: str, keywords: set[str]) -> bool:
@@ -120,11 +122,15 @@ def apply_hard_filters(jobs: list[dict], profile: dict) -> list[dict]:
             if industry_match or title_match:
                 reasons.append(f"excluded industry/title (defense)")
 
-        # 8. Seniority filters
+        # 8. Non-English jobs — filter out German/European language postings
+        if NON_ENGLISH_PATTERNS.search(title):
+            reasons.append(f"non-English job title: '{title}'")
+
+        # 9. Seniority filters
         if exclude_senior and _title_contains(title, SENIOR_KEYWORDS):
             reasons.append(f"senior title excluded: '{title}'")
 
-        if exclude_junior and _title_contains(title, JUNIOR_KEYWORDS):
+        if exclude_junior and _title_contains(title, JUNIOR_KEYWORDS):  # filter 10
             reasons.append(f"junior title excluded: '{title}'")
 
         if reasons:

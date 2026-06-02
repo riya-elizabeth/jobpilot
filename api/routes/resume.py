@@ -1,7 +1,7 @@
 """Resume generation endpoint."""
+import base64
 import logging
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import Response
 from api.models import ResumeRequest
 
 logger = logging.getLogger(__name__)
@@ -10,18 +10,32 @@ router = APIRouter()
 
 @router.post("/generate-resume")
 async def generate_resume(request: ResumeRequest):
+    """
+    Returns JSON: { pdf_b64: str, resume_data: dict }
+    pdf_b64 is the PDF base64-encoded so the frontend can decode and download.
+    resume_data is the structured resume dict for in-app preview.
+    """
     try:
-        from resume.generator import generate_resume as gen
-        pdf_bytes = gen(
-            profile=request.profile.model_dump(),
-            job=request.job,
-            matched_skills=request.matched_skills,
-        )
-        return Response(
-            content=pdf_bytes,
-            media_type="application/pdf",
-            headers={"Content-Disposition": "attachment; filename=tailored_resume.pdf"},
-        )
+        from resume.generator import generate_resume_from_original, generate_resume_json, render_resume_pdf
+
+        if request.original_resume_text:
+            pdf_bytes, resume_data = generate_resume_from_original(
+                original_resume_text=request.original_resume_text,
+                job=request.job,
+                matched_skills=request.matched_skills,
+            )
+        else:
+            resume_data = generate_resume_json(
+                profile=request.profile.model_dump(),
+                job=request.job,
+                matched_skills=request.matched_skills,
+            )
+            pdf_bytes = render_resume_pdf(resume_data)
+
+        return {
+            "pdf_b64": base64.b64encode(pdf_bytes).decode("utf-8"),
+            "resume_data": resume_data,
+        }
     except Exception as e:
-        logger.error(f"Resume generation failed: {e}")
+        logger.error(f"Resume generation failed: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
