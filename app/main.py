@@ -307,35 +307,46 @@ def _resume_preview_html(resume_data: dict, original_text: str = "") -> str:
             return f'<span class="resume-changed">{text}</span>'
         return text
 
-    name = resume_data.get("contact_header", "").split("|")[0].strip()
-    contact = resume_data.get("contact_header", "")
+    header = resume_data.get("contact_header", "")
+    parts = [p.strip() for p in header.split("|")]
+    name = parts[0] if parts else ""
+    contact_rest = " · ".join(parts[1:]) if len(parts) > 1 else ""
+
     html = '<div class="resume-preview-card">'
+    # Name + contact header — matches PDF layout
     html += f'<div class="resume-name">{name}</div>'
-    html += f'<div class="resume-contact">{contact}</div>'
+    if contact_rest:
+        html += f'<div class="resume-contact">{contact_rest}</div>'
+    html += '<hr style="border:none;border-top:1.5px solid #0f172a;margin:6px 0 10px 0">'
 
     if resume_data.get("summary"):
-        html += '<div class="resume-section">Professional Summary</div>'
+        html += '<div class="resume-section">PROFESSIONAL SUMMARY</div>'
         summary = _wrap(resume_data["summary"], "summary")
         html += f'<div class="resume-body">{summary}</div>'
 
     if resume_data.get("skills"):
-        html += '<div class="resume-section">Skills</div>'
-        html += f'<div class="resume-body">{" · ".join(resume_data["skills"])}</div>'
+        html += '<div class="resume-section">SKILLS</div>'
+        skills = resume_data["skills"]
+        # Group into rows of 8 to match PDF layout
+        rows = [" · ".join(skills[i:i+8]) for i in range(0, len(skills), 8)]
+        for row in rows:
+            html += f'<div class="resume-body">{row}</div>'
 
     if resume_data.get("experience"):
-        html += '<div class="resume-section">Experience</div>'
+        html += '<div class="resume-section">EXPERIENCE</div>'
         for exp in resume_data["experience"]:
-            html += f'<div class="resume-body" style="margin-top:0.5rem"><strong>{exp.get("title","")}</strong> — {exp.get("company","")} <em>({exp.get("dates","")})</em></div>'
+            html += f'<div style="margin-top:6px;font-size:0.88rem;font-weight:700;color:#0f172a">{exp.get("title","")}</div>'
+            html += f'<div style="font-size:0.82rem;color:#475569;margin-bottom:3px">{exp.get("company","")} &nbsp;·&nbsp; {exp.get("dates","")}</div>'
             for b in exp.get("bullets", []):
                 bullet_html = _wrap(b, "bullet")
                 html += f'<div class="resume-bullet">• {bullet_html}</div>'
 
     if resume_data.get("education"):
-        html += '<div class="resume-section">Education</div>'
+        html += '<div class="resume-section">EDUCATION</div>'
         html += f'<div class="resume-body">{resume_data["education"]}</div>'
 
     if original_text:
-        html += '<div style="margin-top:1rem;font-size:0.78rem;color:#94a3b8"><span style="background:#fef9c3;padding:1px 6px;border-radius:3px;border-left:3px solid #f59e0b">&nbsp;</span> Highlighted sections were rewritten to match this job</div>'
+        html += '<div style="margin-top:1rem;font-size:0.75rem;color:#94a3b8"><span style="background:#fef9c3;padding:1px 6px;border-radius:3px;border-left:3px solid #f59e0b">&nbsp;</span> Highlighted sections were rewritten to match this job</div>'
 
     html += '</div>'
     return html
@@ -510,8 +521,6 @@ if page == "Profile Setup":
 
     st.markdown('<div class="page-header"><h1>Your Profile</h1><p>The more detail you provide, the better your matches.</p></div>', unsafe_allow_html=True)
 
-    # UI REDESIGN — upload zone
-    st.markdown('<div class="jp-upload-zone">', unsafe_allow_html=True)
     st.markdown('<p class="section-label" style="margin-bottom:6px">📄 Resume Upload</p>', unsafe_allow_html=True)
     col_up, col_tip = st.columns([1, 1])
     with col_up:
@@ -548,13 +557,10 @@ if page == "Profile Setup":
 
     with col_tip:
         st.markdown('<div class="info-box"><strong>How it works</strong><br>Upload your PDF and we extract your skills, experience, and target roles automatically. Review and edit every field before searching.</div>', unsafe_allow_html=True)
-    st.markdown('</div>', unsafe_allow_html=True)
 
     st.markdown("<p style='font-size:0.83rem;color:#64748b;margin-bottom:0.8rem'>Fields marked <span style='color:#ef4444;font-weight:700'>*</span> are required before searching.</p>", unsafe_allow_html=True)
     p = st.session_state.profile
 
-    # UI REDESIGN — About You section card
-    st.markdown('<div class="jp-section-card">', unsafe_allow_html=True)
     st.markdown('<p class="section-label">About You</p>', unsafe_allow_html=True)
     col1, col2 = st.columns(2)
     with col1:
@@ -598,10 +604,7 @@ if page == "Profile Setup":
         else:
             st.caption("No skills selected yet.")
 
-    st.markdown('</div>', unsafe_allow_html=True)  # close About You card
-
-    # UI REDESIGN — Job Preferences section card
-    st.markdown('<div class="jp-section-card">', unsafe_allow_html=True)
+    st.markdown("<hr>", unsafe_allow_html=True)
     st.markdown('<p class="section-label">Job Preferences</p>', unsafe_allow_html=True)
     col3, col4 = st.columns(2)
     with col3:
@@ -612,10 +615,8 @@ if page == "Profile Setup":
     with col4:
         excluded_industries = st.text_input("Excluded Industries", value=", ".join(p.get("excluded_industries", [])), placeholder="defense, military...")
         min_company_size = st.number_input("Min Company Size (employees, 0 = any)", min_value=0, value=int(p.get("min_company_size", 0)), step=10)
-    st.markdown('</div>', unsafe_allow_html=True)  # close Job Preferences card
 
-    # UI REDESIGN — Filters section card
-    st.markdown('<div class="jp-section-card">', unsafe_allow_html=True)
+    st.markdown("<hr>", unsafe_allow_html=True)
     st.markdown('<p class="section-label">Filters</p>', unsafe_allow_html=True)
     col_a, col_b, col_c = st.columns(3)
     with col_a:
@@ -624,7 +625,6 @@ if page == "Profile Setup":
         exclude_senior = st.checkbox("Exclude Senior / Staff titles", value=p.get("exclude_senior", False))
     with col_c:
         exclude_junior = st.checkbox("Exclude Junior / Entry titles", value=p.get("exclude_junior", False))
-    st.markdown('</div>', unsafe_allow_html=True)  # close Filters card
 
     st.markdown("<br>", unsafe_allow_html=True)
 
@@ -784,19 +784,29 @@ elif page == "Job Matches":
             is_new = job_id in st.session_state.new_job_ids
             new_badge = '<span style="display:inline-block;background:#dcfce7;color:#15803d;border:1px solid #86efac;border-radius:20px;padding:2px 9px;font-size:0.78rem;font-weight:600;margin-left:4px">🆕 New</span>' if is_new else ""
 
-            st.markdown(f'<div class="{card_class}">', unsafe_allow_html=True)
             col_info, col_actions = st.columns([4, 1])
             with col_info:
+                # Determine left-border style from action state
+                if is_accepted:
+                    border = "border-left:3px solid #639922;padding-left:10px;background:#fafff6;border-radius:0 6px 6px 0"
+                elif is_rejected:
+                    border = "border-left:3px solid #dc2626;padding-left:10px;background:#fff8f8;border-radius:0 6px 6px 0"
+                elif is_skipped:
+                    border = "border-left:3px solid #94a3b8;padding-left:10px;background:#fafafa;border-radius:0 6px 6px 0"
+                else:
+                    border = ""
                 st.markdown(f"""
-                <div style="margin-bottom:0.25rem">
-                    <span class="job-title">{job['title']}</span>
-                    <span class="score-badge {sc}">{score_pct}% match</span>
-                    {new_badge}&nbsp;{status_html}
-                </div>
-                <div class="job-meta">
-                    🏢 <strong style="color:#374151">{job['company']}</strong> &nbsp;·&nbsp;
-                    {"🌐 " if job.get("remote") else "📍 "}{remote_str} &nbsp;·&nbsp;
-                    💰 {salary_str}
+                <div style="{border}margin-bottom:0.25rem">
+                    <div style="margin-bottom:0.2rem">
+                        <span class="job-title">{job['title']}</span>
+                        <span class="score-badge {sc}">{score_pct}% match</span>
+                        {new_badge}&nbsp;{status_html}
+                    </div>
+                    <div class="job-meta">
+                        🏢 <strong style="color:#374151">{job['company']}</strong> &nbsp;·&nbsp;
+                        {"🌐 " if job.get("remote") else "📍 "}{remote_str} &nbsp;·&nbsp;
+                        💰 {salary_str}
+                    </div>
                 </div>
                 """, unsafe_allow_html=True)
 
@@ -856,7 +866,7 @@ elif page == "Job Matches":
                             st.success("Done! Go to My Resumes.")
                             st.rerun()
 
-            st.markdown('</div>', unsafe_allow_html=True)
+            st.markdown("<hr>", unsafe_allow_html=True)
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -880,8 +890,6 @@ elif page == "Accepted Jobs":
                 else (f"${job['salary_min']:,.0f}+" if job.get("salary_min") else "Salary not listed")
             )
 
-            # UI REDESIGN — clean list rows with avatar
-            st.markdown('<div class="jp-card" style="border-left:3px solid #378ADD">', unsafe_allow_html=True)
             col_av, col_info, col_btn = st.columns([0.06, 0.72, 0.22])
             with col_av:
                 st.markdown(_avatar(job.get("company", "?")), unsafe_allow_html=True)
@@ -916,7 +924,7 @@ elif page == "Accepted Jobs":
 
             with st.expander("View Job Description"):
                 st.write(job.get("description", job.get("explanation", "No description available.")))
-            st.markdown('</div>', unsafe_allow_html=True)
+            st.markdown("<hr>", unsafe_allow_html=True)
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -940,14 +948,10 @@ elif page == "My Resumes":
                     break
                 job_id, resume = resume_items[idx]
                 with col:
-                    st.markdown('<div class="jp-card">', unsafe_allow_html=True)
                     st.markdown(f"""
-                    <div style="margin-bottom:0.2rem">
-                        <span class="job-title" style="font-size:0.95rem">{resume['job_title']}</span>
-                    </div>
-                    <div class="job-meta">
-                        🏢 {resume['company']}<br>
-                        🕐 Generated {resume['timestamp']}
+                    <div style="background:#fff;border:0.5px solid #eaecf0;border-radius:9px;padding:1rem 1.1rem;box-shadow:0 1px 4px rgba(0,0,0,0.05);margin-bottom:0.5rem">
+                        <div style="font-size:0.95rem;font-weight:700;color:#0f172a;margin-bottom:0.15rem">{resume['job_title']}</div>
+                        <div class="job-meta">🏢 {resume['company']}<br>🕐 {resume['timestamp']}</div>
                     </div>
                     """, unsafe_allow_html=True)
                     btn1, btn2 = st.columns(2)
@@ -975,7 +979,6 @@ elif page == "My Resumes":
                                     st.session_state.resumes[job_id]["timestamp"] = datetime.now().strftime("%b %d, %Y %H:%M")
                                     st.success("Regenerated!")
                                     st.rerun()
-                    st.markdown('</div>', unsafe_allow_html=True)
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -1093,27 +1096,21 @@ elif page == "Market Analytics":
 
     st.markdown("<br>", unsafe_allow_html=True)
 
-    # UI REDESIGN — chart cards
     col_skills, col_salary = st.columns(2)
     with col_skills:
-        st.markdown('<div class="jp-section-card">', unsafe_allow_html=True)
         st.markdown('<p class="section-label">Top In-Demand Skills</p>', unsafe_allow_html=True)
         if data.get("top_skills"):
             import pandas as pd
             st.bar_chart(pd.DataFrame(data["top_skills"]).set_index("skill")["count"], height=300)
-        st.markdown('</div>', unsafe_allow_html=True)
 
     with col_salary:
-        st.markdown('<div class="jp-section-card">', unsafe_allow_html=True)
         st.markdown('<p class="section-label">Salary Distribution</p>', unsafe_allow_html=True)
         if data.get("salary_distribution"):
             import pandas as pd
             st.bar_chart(pd.DataFrame(data["salary_distribution"]).set_index("range")["count"], height=300)
-        st.markdown('</div>', unsafe_allow_html=True)
 
-    st.markdown('<div class="jp-section-card">', unsafe_allow_html=True)
+    st.markdown("<hr>", unsafe_allow_html=True)
     st.markdown('<p class="section-label">Jobs by Location (Top 15)</p>', unsafe_allow_html=True)
     if data.get("jobs_by_location"):
         import pandas as pd
         st.bar_chart(pd.DataFrame(data["jobs_by_location"]).set_index("location")["count"], height=260)
-    st.markdown('</div>', unsafe_allow_html=True)
