@@ -1,0 +1,32 @@
+# Environment
+.env
+*.env
+
+# Data (large files)
+data/*.parquet
+data/*.csv
+chroma_db/
+*.db
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+dist/
+build/
+
+# macOS
+.DS_Store
+
+# Office temp files
+~$*
+
+# Notebooks checkpoints
+.ipynb_checkpoints/
+
+# Logs
+*.log
+supervisord.log
+supervisord.pid

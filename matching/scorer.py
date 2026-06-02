@@ -1,0 +1,210 @@
+"""
+Weighted linear scorer + result diversification.
+Weights are loaded from SQLite and updated by Q-Learning.
+
+Score = w1*embedding_sim + w2*skill_overlap + w3*salary_score + w4*location_score + w5*industry_score
+"""
+import logging
+from typing import Optional
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_WEIGHTS = {
+    "w1_embedding": 0.35,
+    "w2_skill": 0.30,
+    "w3_salary": 0.15,
+    "w4_location": 0.10,
+    "w5_industry": 0.10,
+}
+
+
+COMMON_TECH_SKILLS = {
+    "python","sql","r","java","scala","go","c++","c#","javascript","typescript",
+    "spark","pyspark","hadoop","kafka","airflow","dbt","flink",
+    "pytorch","tensorflow","keras","scikit-learn","sklearn","xgboost","lightgbm",
+    "pandas","numpy","scipy","matplotlib","seaborn","plotly",
+    "aws","gcp","azure","docker","kubernetes","terraform","ci/cd",
+    "tableau","power bi","looker","dax","excel","vba",
+    "nlp","llm","bert","gpt","transformers","computer vision","deep learning","machine learning","ml",
+    "fastapi","flask","django","react","node.js",
+    "mongodb","postgresql","mysql","redis","elasticsearch","bigquery","snowflake","redshift",
+    "git","linux","bash","rest api","graphql",
+}
+
+def _extract_skills_from_text(text: str) -> set[str]:
+    """Extract known tech skills mentioned in job description text."""
+    text_lower = text.lower()
+    found = set()
+    for skill in COMMON_TECH_SKILLS:
+        if skill in text_lower:
+            found.add(skill)
+    return found
+
+
+def _skill_overlap(user_skills: list[str], job_skills_str: str, job_description: str = "") -> float:
+    """Fraction of user's skills that appear in job skills or description."""
+    if not user_skills:
+        return 0.5
+    user_set = {s.lower().strip() for s in user_skills}
+
+    # Try structured skills field first
+    job_skills = {s.lower().strip() for s in job_skills_str.split(",") if s.strip()} if job_skills_str else set()
+
+    # Fall back to description extraction if skills field is sparse
+    if len(job_skills) < 2 and job_description:
+        job_skills = _extract_skills_from_text(job_description)
+
+    if not job_skills:
+        return 0.5  # neutral when no skill data available
+
+    # Score: how many of the user's skills appear in the job
+    overlap = len(user_set & job_skills) / max(len(user_set), 1)
+    return min(overlap, 1.0)
+
+
+def _salary_score(job_salary_min: float, user_salary_min: float) -> float:
+    """How far above user's minimum is the job salary? Clipped 0–1."""
+    if job_salary_min <= 0 or user_salary_min <= 0:
+        return 0.5  # neutral when salary unknown
+    if job_salary_min < user_salary_min:
+        return 0.0
+    # Saturates at 1.0 when salary is 50% above minimum
+    excess = (job_salary_min - user_salary_min) / user_salary_min
+    return min(excess / 0.5, 1.0)
+
+
+def _location_score(job: dict, preferred_locations: list[str]) -> float:
+    """1.0 if remote or preferred location, 0.5 for other US, 0.0 otherwise."""
+    if job.get("remote"):
+        return 1.0
+    job_loc = str(job.get("location", "")).lower()
+    for loc in preferred_locations:
+        if loc.lower() in job_loc or loc.lower() == "remote":
+            return 1.0
+    # Check if at least US
+    if any(state in job_loc for state in ["usa", "united states", ", ca", ", ny", ", wa", ", tx"]):
+        return 0.5
+    return 0.3
+
+
+def _industry_score(job_industry: str, preferred_industries: list[str]) -> float:
+    """1.0 if preferred industry, 0.5 neutral."""
+    if not preferred_industries or not job_industry:
+        return 0.5
+    job_ind = job_industry.lower()
+    for pref in preferred_industries:
+        if pref.lower() in job_ind:
+            return 1.0
+    return 0.5
+
+
+def score_jobs(
+    jobs: list[dict],
+    profile: dict,
+    weights: Optional[dict] = None,
+) -> list[dict]:
+    """
+    Score and rank jobs using weighted linear combination.
+
+    Profile fields used:
+        skills (list[str])
+        salary_min (float)
+        locations (list[str])
+        preferred_industries (list[str])
+    """
+    w = weights or DEFAULT_WEIGHTS
+    user_skills = profile.get("skills", [])
+    user_salary_min = float(profile.get("salary_min", 0))
+    preferred_locations = profile.get("locations", [])
+    preferred_industries = profile.get("preferred_industries", [])
+
+    scored = []
+    for job in jobs:
+        embedding_sim = float(job.get("embedding_sim", 0.5))
+        skill_overlap = _skill_overlap(user_skills, job.get("skills", ""), job.get("embed_text", ""))
+        salary_sc = _salary_score(float(job.get("salary_min", 0) or 0), user_salary_min)
+        location_sc = _location_score(job, preferred_locations)
+        industry_sc = _industry_score(job.get("industry", ""), preferred_industries)
+
+        total = (
+            w["w1_embedding"] * embedding_sim
+            + w["w2_skill"] * skill_overlap
+            + w["w3_salary"] * salary_sc
+            + w["w4_location"] * location_sc
+            + w["w5_industry"] * industry_sc
+        )
+
+        job = dict(job)
+        job["score"] = round(total, 4)
+        job["score_breakdown"] = {
+            "embedding_sim": round(embedding_sim, 3),
+            "skill_overlap": round(skill_overlap, 3),
+            "salary_score": round(salary_sc, 3),
+            "location_score": round(location_sc, 3),
+            "industry_score": round(industry_sc, 3),
+        }
+        job["matched_skills"] = _get_matched_skills(user_skills, job.get("skills", ""), job.get("embed_text", ""))
+        scored.append(job)
+
+    scored.sort(key=lambda j: j["score"], reverse=True)
+    return scored
+
+
+def _get_matched_skills(user_skills: list[str], job_skills_str: str, job_description: str = "") -> list[str]:
+    if not user_skills:
+        return []
+    job_skills = {s.lower().strip() for s in job_skills_str.split(",") if s.strip()} if job_skills_str else set()
+    if len(job_skills) < 2 and job_description:
+        job_skills = _extract_skills_from_text(job_description)
+    user_set = {s.lower().strip() for s in user_skills}
+    return sorted(user_set & job_skills)
+
+
+def apply_diversity_cap(
+    jobs: list[dict],
+    company_cap: int = 2,
+    title_cap: int = 3,
+) -> list[dict]:
+    """
+    Enforce diversity constraints on ranked results:
+    - Max `company_cap` jobs per company
+    - Max `title_cap` jobs with the same normalized title
+    """
+    def _normalize_title(title: str) -> str:
+        prefixes = ["senior", "sr.", "junior", "jr.", "lead", "principal", "staff", "associate"]
+        t = title.lower().strip()
+        for p in prefixes:
+            t = t.replace(p + " ", "").strip()
+        return t
+
+    company_counts: dict[str, int] = {}
+    title_counts: dict[str, int] = {}
+    seen_company_title: set = set()
+    result = []
+    for job in jobs:
+        company = str(job.get("company", "")).lower().strip()
+        norm_title = _normalize_title(str(job.get("title", "")))
+
+        company_title_key = f"{company}|{norm_title}"
+        if company_title_key in seen_company_title:
+            continue  # exact duplicate (same company + same title)
+        if company_counts.get(company, 0) >= company_cap:
+            continue
+        if title_counts.get(norm_title, 0) >= title_cap:
+            continue
+
+        seen_company_title.add(company_title_key)
+        company_counts[company] = company_counts.get(company, 0) + 1
+        title_counts[norm_title] = title_counts.get(norm_title, 0) + 1
+        result.append(job)
+    return result
+
+
+def rank_jobs(jobs: list[dict], profile: dict, weights: Optional[dict] = None, top_n: int = 20) -> list[dict]:
+    """Full ranking: score → sort → diversity cap (relax if needed) → top N."""
+    scored = score_jobs(jobs, profile, weights)
+    diverse = apply_diversity_cap(scored, company_cap=2)
+    # If strict cap yields very few results, relax cap to 3
+    if len(diverse) < 10 and len(scored) >= 10:
+        diverse = apply_diversity_cap(scored, company_cap=3)
+    return diverse[:top_n]

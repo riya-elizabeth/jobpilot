@@ -1,0 +1,99 @@
+"""
+Resume PDF parser.
+Flow: PDF upload → pdfplumber text extraction → Claude API → structured profile dict.
+"""
+import json
+import logging
+import os
+import re
+
+import anthropic
+import pdfplumber
+
+logger = logging.getLogger(__name__)
+
+client = anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY", ""))
+
+PARSE_PROMPT = """You are a resume parser. Extract structured information from the resume text below.
+
+Return ONLY valid JSON with exactly these fields (no markdown, no explanation):
+{
+  "name": "full name or empty string",
+  "current_title": "most recent job title or empty string",
+  "skills": ["skill1", "skill2", ...],
+  "years_experience": 0,
+  "education": "highest degree and institution or empty string",
+  "target_roles": ["role1", "role2"],
+  "summary": "2-3 sentence professional summary"
+}
+
+Rules:
+- skills: include ALL technical skills (languages, frameworks, tools, platforms, certifications)
+- years_experience: integer, total professional years (0 for students/recent grads)
+- target_roles: infer 2-3 likely target roles from background if not stated
+- Return valid JSON only — no markdown fences
+
+Resume text:
+{resume_text}"""
+
+
+def extract_text_from_pdf(pdf_bytes: bytes) -> str:
+    """Extract raw text from PDF bytes using pdfplumber."""
+    import io
+    text_parts = []
+    with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
+        for page in pdf.pages:
+            text = page.extract_text()
+            if text:
+                text_parts.append(text)
+    return "\n".join(text_parts)
+
+
+def parse_resume(pdf_bytes: bytes) -> dict:
+    """
+    Parse a resume PDF into a structured profile dict.
+    Uses LLM for robustness across varied resume formats.
+    """
+    raw_text = extract_text_from_pdf(pdf_bytes)
+    if not raw_text.strip():
+        logger.warning("PDF text extraction returned empty content")
+        return _empty_profile()
+
+    # Truncate to ~3000 chars — enough for skills + experience, within token limits
+    truncated = raw_text[:3000]
+
+    try:
+        response = client.messages.create(
+            model="claude-haiku-4-5-20251001",  # fast + cheap for parsing
+            max_tokens=1024,
+            messages=[{
+                "role": "user",
+                "content": PARSE_PROMPT.format(resume_text=truncated),
+            }],
+        )
+        content = response.content[0].text.strip()
+        # Strip markdown fences if present
+        content = re.sub(r"^```[a-z]*\n?", "", content)
+        content = re.sub(r"\n?```$", "", content)
+        profile = json.loads(content)
+        # Ensure list fields are lists
+        profile["skills"] = list(profile.get("skills") or [])
+        profile["target_roles"] = list(profile.get("target_roles") or [])
+        profile["years_experience"] = int(profile.get("years_experience") or 0)
+        logger.info(f"Parsed resume: {len(profile['skills'])} skills, {profile['years_experience']}yr exp")
+        return profile
+    except Exception as e:
+        logger.error(f"Resume parsing failed: {e}")
+        return _empty_profile()
+
+
+def _empty_profile() -> dict:
+    return {
+        "name": "",
+        "current_title": "",
+        "skills": [],
+        "years_experience": 0,
+        "education": "",
+        "target_roles": [],
+        "summary": "",
+    }
