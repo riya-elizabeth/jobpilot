@@ -282,6 +282,7 @@ defaults = {
     "preview_resume_id": None,      # Feature 8: which resume to preview
     "generated_resume": None,       # legacy key kept for compatibility
     "parsed_resume_filename": None, # tracks which PDF has been parsed to prevent rerun loop
+    "new_job_ids": set(),           # job_ids added in most recent refresh (for "New" badge)
 }
 for k, v in defaults.items():
     if k not in st.session_state:
@@ -511,7 +512,29 @@ elif page == "Job Matches":
                 try:
                     resp = httpx.post(f"{API_BASE}/refresh", timeout=60)
                     if resp.status_code == 200:
-                        st.success(f"Added {resp.json().get('new_jobs', 0)} new jobs.")
+                        new_count = resp.json().get("new_jobs", 0)
+                        if new_count > 0 and st.session_state.profile:
+                            # Re-run search so results include newly ingested jobs
+                            old_ids = {j["job_id"] for j in st.session_state.jobs}
+                            sresp = httpx.post(
+                                f"{API_BASE}/search",
+                                json={"profile": st.session_state.profile, "top_n": 20},
+                                timeout=60,
+                            )
+                            if sresp.status_code == 200:
+                                sdata = sresp.json()
+                                st.session_state.jobs = sdata["jobs"]
+                                st.session_state.weights = sdata["weights_used"]
+                                new_ids = {j["job_id"] for j in st.session_state.jobs} - old_ids
+                                st.session_state.new_job_ids = new_ids
+                                st.success(f"Added {new_count} new jobs · results updated ({len(new_ids)} new in your matches).")
+                            else:
+                                st.success(f"Added {new_count} new jobs. Click 'Find My Best Matches' to re-rank.")
+                        elif new_count == 0:
+                            st.info("No new jobs found from the API right now.")
+                        else:
+                            st.success(f"Added {new_count} new jobs. Fill in your profile and search to see them.")
+                        st.rerun()
                     else:
                         st.error("Refresh failed.")
                 except Exception as e:
@@ -570,10 +593,13 @@ elif page == "Job Matches":
                 else:
                     status_html = ""
 
+                is_new = job_id in st.session_state.new_job_ids
+                new_badge = '<span style="display:inline-block;background:#dcfce7;color:#15803d;border:1px solid #86efac;border-radius:20px;padding:2px 9px;font-size:0.78rem;font-weight:600;margin-left:4px">🆕 New</span>' if is_new else ""
                 st.markdown(f"""
                 <div style="margin-bottom:0.3rem">
                     <span class="job-title">{job['title']}</span>
                     <span class="score-badge {sc}">{score_pct}% match</span>
+                    {new_badge}
                     {status_html}
                 </div>
                 <div class="job-meta">
