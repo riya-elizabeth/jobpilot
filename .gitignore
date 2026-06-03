@@ -2,9 +2,9 @@
 .env
 *.env
 
-# Data (large files)
-data/*.parquet
-data/*.csv
+# Data (large files) — patterns use ** to catch nested dirs (e.g. backend/data/)
+**/data/*.parquet
+**/data/*.csv
 chroma_db/
 *.db
 

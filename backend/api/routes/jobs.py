@@ -8,7 +8,7 @@ from fastapi.responses import StreamingResponse
 import io
 import csv
 
-from api.models import SearchRequest, SearchResponse, JobResult
+from api.schemas.jobs import SearchRequest, SearchResponse, JobResult
 from matching.retrieval import retrieve_bge
 from matching.filters import apply_hard_filters
 from matching.scorer import rank_jobs

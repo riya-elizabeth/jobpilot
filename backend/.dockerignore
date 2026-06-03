@@ -1,0 +1,12 @@
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+.venv/
+tests/
+.pytest_cache/
+chroma_db/
+data/*.zip
+data/kaggle_jobs.csv
+benchmark.py
+benchmark_results.json
+.DS_Store

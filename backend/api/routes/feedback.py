@@ -1,7 +1,7 @@
 """Feedback endpoint — triggers Q-Learning weight update."""
 import logging
 from fastapi import APIRouter
-from api.models import FeedbackRequest, FeedbackResponse
+from api.schemas.feedback import FeedbackRequest, FeedbackResponse
 from learning.qlearning import process_feedback
 from learning.feedback_store import get_feedback_count
 
