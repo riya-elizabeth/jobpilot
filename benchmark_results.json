@@ -1,0 +1,29 @@
+{
+  "bge_vs_bm25": [
+    {
+      "persona": "Career Pivoter",
+      "bge": 1.0,
+      "bm25": 1.0
+    },
+    {
+      "persona": "New Grad",
+      "bge": 1.0,
+      "bm25": 1.0
+    },
+    {
+      "persona": "Experienced / Niche",
+      "bge": 1.0,
+      "bm25": 1.0
+    },
+    {
+      "persona": "International / Visa",
+      "bge": 0.9165542635924872,
+      "bm25": 0.44407940125847906
+    }
+  ],
+  "avg_bge": 0.9791385658981218,
+  "avg_bm25": 0.8610198503146198,
+  "qlearning_r0": 1.0,
+  "qlearning_r5": 1.0,
+  "qlearning_r10": 1.0
+}

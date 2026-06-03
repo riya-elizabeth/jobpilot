@@ -30,3 +30,6 @@ build/
 *.log
 supervisord.log
 supervisord.pid
+outputs/JobPilot_Project_Understanding.docx
+node_modules/
+*.zip
