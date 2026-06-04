@@ -53,14 +53,17 @@ def extract_text_from_pdf(pdf_bytes: bytes) -> str:
 def parse_resume(pdf_bytes: bytes) -> dict:
     """
     Parse a resume PDF into a structured profile dict.
+    Also returns raw_text (full extracted text) for downstream use by resume tailoring.
     Uses LLM for robustness across varied resume formats.
     """
     raw_text = extract_text_from_pdf(pdf_bytes)
     if not raw_text.strip():
         logger.warning("PDF text extraction returned empty content")
-        return _empty_profile()
+        profile = _empty_profile()
+        profile["raw_text"] = ""
+        return profile
 
-    # Truncate to ~3000 chars — enough for skills + experience, within token limits
+    # Truncate to ~3000 chars for Claude parse prompt only; raw_text is stored full
     truncated = raw_text[:3000]
 
     try:
@@ -78,18 +81,23 @@ def parse_resume(pdf_bytes: bytes) -> dict:
         end = content.rfind("}") + 1
         if start == -1 or end == 0:
             logger.error("No JSON object found in Claude response")
-            return _empty_profile()
+            profile = _empty_profile()
+            profile["raw_text"] = raw_text
+            return profile
         content = content[start:end]
         profile = json.loads(content)
         # Ensure list fields are lists
         profile["skills"] = list(profile.get("skills") or [])
         profile["target_roles"] = list(profile.get("target_roles") or [])
         profile["years_experience"] = int(profile.get("years_experience") or 0)
+        profile["raw_text"] = raw_text  # full text for resume tailoring
         logger.info(f"Parsed resume: {len(profile['skills'])} skills, {profile['years_experience']}yr exp")
         return profile
     except Exception as e:
         logger.error(f"Resume parsing failed: {e}")
-        return _empty_profile()
+        profile = _empty_profile()
+        profile["raw_text"] = raw_text
+        return profile
 
 
 def _empty_profile() -> dict:

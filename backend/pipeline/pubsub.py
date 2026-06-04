@@ -144,14 +144,15 @@ def make_ingestion_handler():
     collection = get_chroma_collection()
     model = SentenceTransformer("BAAI/bge-small-en-v1.5")
 
-    def handle(job: dict):
+    def handle(job: dict) -> bool:
+        """Returns True if the job was new and ingested, False if duplicate."""
         key = make_key(
             job.get("title", ""),
             job.get("company", ""),
             job.get("location", ""),
         )
         if key in bloom:
-            return  # Duplicate — skip
+            return False  # Duplicate — skip
 
         bloom.add(key)
         row = pd.Series(job)
@@ -180,5 +181,10 @@ def make_ingestion_handler():
             documents=[text],
         )
         logger.info(f"Ingested: {job.get('title')} @ {job.get('company')}")
+        return True
 
-    return handle
+    def flush():
+        """Persist bloom filter state to disk after a batch."""
+        bloom.save()
+
+    return handle, flush

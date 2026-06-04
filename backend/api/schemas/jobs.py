@@ -19,6 +19,7 @@ class JobResult(BaseModel):
     matched_skills: list[str]
     explanation: str
     flag: Optional[str] = None
+    description: str = ""
 
 
 class SearchRequest(BaseModel):

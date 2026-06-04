@@ -7,3 +7,4 @@ class AnalyticsResponse(BaseModel):
     salary_distribution: list[dict]
     jobs_by_location: list[dict]
     remote_vs_onsite: dict
+    avg_salary: float = 0.0

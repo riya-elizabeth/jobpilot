@@ -19,8 +19,9 @@ async def generate_resume(request: ResumeRequest):
     try:
         from resume.generator import generate_resume_from_original, generate_resume_json, render_resume_pdf
 
+        changes = {}
         if request.original_resume_text:
-            pdf_bytes, resume_data = generate_resume_from_original(
+            pdf_bytes, resume_data, changes = generate_resume_from_original(
                 original_resume_text=request.original_resume_text,
                 job=request.job,
                 matched_skills=request.matched_skills,
@@ -36,6 +37,7 @@ async def generate_resume(request: ResumeRequest):
         return {
             "pdf_b64": base64.b64encode(pdf_bytes).decode("utf-8"),
             "resume_data": resume_data,
+            "changes": changes,
         }
     except Exception as e:
         logger.error(f"Resume generation failed: {e}", exc_info=True)

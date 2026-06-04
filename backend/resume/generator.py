@@ -196,65 +196,102 @@ def generate_resume(profile: dict, job: dict, matched_skills: list[str]) -> byte
     return render_resume_pdf(resume_data)
 
 
-REWRITE_PROMPT = """You are an expert resume writer. Rewrite the candidate's resume to target the specific job below.
+TAILORED_SYSTEM = (
+    "You are an expert resume writer. The user has provided their original resume and a job description. "
+    "Your task is to rewrite the resume so it is tailored to this specific role. Rules:\n"
+    "- Keep the EXACT same section structure as the original (same headers, same order)\n"
+    "- Only change the content — rephrase bullet points and adjust the summary to match the JD\n"
+    "- Do not invent experience, qualifications, or skills the candidate does not have\n"
+    "- Emphasise skills and experiences from the original resume most relevant to this JD\n"
+    "- Keep contact information, job titles, company names, dates, and education VERBATIM\n"
+    "- Do not remove any jobs from the original resume"
+)
 
-STRICT RULES — follow exactly:
-1. Copy the candidate's name and contact info VERBATIM into contact_header
-2. Copy every job title, company name, and date range VERBATIM — do NOT change any of these
-3. Copy the education line VERBATIM
-4. Only rewrite: the summary, bullet points (keep same count per role), and skills list
-5. Do NOT add jobs, companies, degrees, or dates that are not in the original resume
-6. Do NOT remove any jobs from the original resume
-7. Rewrite bullet points to emphasise relevance to the target job — use action verbs and quantify where possible
-8. Move the most relevant skills to the front of the skills list: {matched_skills}
+TAILORED_USER_PROMPT = """Here is the candidate's original resume:
 
-ORIGINAL RESUME TEXT (extract all jobs, companies, dates, and contact info from here):
+<original_resume>
 {original_resume_text}
+</original_resume>
 
-TARGET JOB:
+Here is the job to tailor the resume for:
+
+<job>
 Title: {job_title}
 Company: {company}
-Job Description: {job_description}
+Description: {job_description}
+</job>
 
-Return ONLY a valid JSON object — no markdown, no explanation, nothing else:
+Prioritise these matching skills: {matched_skills}
+
+Return ONLY valid JSON — no markdown, no explanation:
 {{
   "contact_header": "VERBATIM name and contact line from original",
-  "summary": "3-4 sentence summary tailored to {job_title} role",
-  "skills": ["most relevant skills first", "then others from original"],
+  "summary": "3-4 sentence tailored professional summary",
+  "skills": ["most relevant skills first", "then remaining skills from original"],
   "experience": [
     {{
       "title": "VERBATIM job title from original",
       "company": "VERBATIM company name from original",
       "dates": "VERBATIM date range from original",
-      "bullets": ["rewritten bullet emphasising relevance", "another bullet", "another"]
+      "bullets": ["rewritten bullet emphasising JD relevance", "another bullet"]
     }}
   ],
   "education": "VERBATIM education line from original"
 }}"""
 
 
+def _compute_changes(new_data: dict, original_text: str) -> dict:
+    """
+    Return per-field boolean markers: True = this field was rewritten vs original.
+    Used by the frontend diff preview to highlight changed content.
+    """
+    orig = original_text.lower()
+
+    def _is_new(text: str) -> bool:
+        if not text or not orig:
+            return False
+        t = text.lower()
+        if t in orig:
+            return False
+        # Check for any 5-word phrase overlap
+        words = t.split()
+        for i in range(max(1, len(words) - 4)):
+            phrase = " ".join(words[i:i+5])
+            if len(phrase) > 15 and phrase in orig:
+                return False
+        return True
+
+    return {
+        "summary": _is_new(new_data.get("summary", "")),
+        "experience": [
+            [_is_new(b) for b in exp.get("bullets", [])]
+            for exp in new_data.get("experience", [])
+        ],
+    }
+
+
 def generate_resume_from_original(
     original_resume_text: str,
     job: dict,
     matched_skills: list[str],
-) -> tuple[bytes, dict]:
+) -> tuple[bytes, dict, dict]:
     """
     Rewrite the candidate's original resume tailored to a specific job.
-    Preserves real experience/dates/companies — only rewrites language and emphasis.
-    Returns (pdf_bytes, resume_data_dict).
+    Returns (pdf_bytes, resume_data, changes) where changes marks rewritten fields.
     """
-    prompt = REWRITE_PROMPT.format(
-        matched_skills=", ".join(matched_skills) if matched_skills else "general skills",
-        original_resume_text=original_resume_text[:4000],  # stay within token budget
+    user_msg = TAILORED_USER_PROMPT.format(
+        original_resume_text=original_resume_text[:4000],
         job_title=job.get("title", ""),
         company=job.get("company", ""),
-        job_description=str(job.get("description", ""))[:800],
+        job_description=str(job.get("description", "")),  # full description, no truncation
+        matched_skills=", ".join(matched_skills) if matched_skills else "general skills",
     )
 
     response = _get_client().messages.create(
         model="claude-haiku-4-5-20251001",
         max_tokens=2048,
-        messages=[{"role": "user", "content": prompt}],
+        system=TAILORED_SYSTEM,
+        messages=[{"role": "user", "content": user_msg}],
     )
     content = response.content[0].text.strip()
     start = content.find("{")
@@ -262,5 +299,6 @@ def generate_resume_from_original(
     if start == -1 or end == 0:
         raise ValueError("No JSON object in Claude response for resume rewrite")
     resume_data = json.loads(content[start:end])
+    changes = _compute_changes(resume_data, original_resume_text)
     pdf_bytes = render_resume_pdf(resume_data)
-    return pdf_bytes, resume_data
+    return pdf_bytes, resume_data, changes

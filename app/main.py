@@ -209,8 +209,7 @@ section[data-testid="stMain"] {
 }
 hr { border: none; border-top: 0.5px solid #dde0e6; margin: 0.8rem 0; }
 
-/* ── Red asterisk on required fields ── */
-label[data-testid="stWidgetLabel"] span:last-child { color: #ef4444; }
+/* ── Red asterisk on required fields (only custom-injected spans, not native labels) ── */
 
 /* ── Highlight changed resume content ── */
 .resume-changed { background: #fef9c3; border-left: 3px solid #f59e0b; padding: 2px 6px; border-radius: 3px; }
@@ -282,28 +281,18 @@ def _extract_pdf_text(pdf_bytes: bytes) -> str:
     return "\n".join(text_parts)
 
 
-def _resume_preview_html(resume_data: dict, original_text: str = "") -> str:
+def _resume_preview_html(resume_data: dict, changes: dict = {}) -> str:
     """
     Render resume dict as styled HTML.
-    If original_text is provided, bullets/summary not found in original are highlighted yellow
-    to show what the AI changed.
+    If changes dict is provided (from backend _compute_changes), rewritten
+    summary and bullets are highlighted yellow.
+    changes = { "summary": bool, "experience": [[bool, ...], ...] }
     """
-    def _is_changed(text: str) -> bool:
-        """Return True if this text doesn't appear (roughly) in the original resume."""
-        if not original_text or not text:
-            return False
-        # Check if any 6-word sequence from the new text exists in original
-        words = text.split()
-        if len(words) < 4:
-            return False
-        for i in range(len(words) - 3):
-            phrase = " ".join(words[i:i+4]).lower()
-            if phrase in original_text.lower():
-                return False
-        return True
+    summary_changed = bool(changes.get("summary", False))
+    exp_changes = changes.get("experience", [])  # list[list[bool]]
 
-    def _wrap(text: str, css_class: str) -> str:
-        if _is_changed(text):
+    def _wrap_if(text: str, flag: bool) -> str:
+        if flag:
             return f'<span class="resume-changed">{text}</span>'
         return text
 
@@ -313,7 +302,6 @@ def _resume_preview_html(resume_data: dict, original_text: str = "") -> str:
     contact_rest = " · ".join(parts[1:]) if len(parts) > 1 else ""
 
     html = '<div class="resume-preview-card">'
-    # Name + contact header — matches PDF layout
     html += f'<div class="resume-name">{name}</div>'
     if contact_rest:
         html += f'<div class="resume-contact">{contact_rest}</div>'
@@ -321,32 +309,38 @@ def _resume_preview_html(resume_data: dict, original_text: str = "") -> str:
 
     if resume_data.get("summary"):
         html += '<div class="resume-section">PROFESSIONAL SUMMARY</div>'
-        summary = _wrap(resume_data["summary"], "summary")
-        html += f'<div class="resume-body">{summary}</div>'
+        summary_html = _wrap_if(resume_data["summary"], summary_changed)
+        html += f'<div class="resume-body">{summary_html}</div>'
 
     if resume_data.get("skills"):
         html += '<div class="resume-section">SKILLS</div>'
         skills = resume_data["skills"]
-        # Group into rows of 8 to match PDF layout
         rows = [" · ".join(skills[i:i+8]) for i in range(0, len(skills), 8)]
         for row in rows:
             html += f'<div class="resume-body">{row}</div>'
 
     if resume_data.get("experience"):
         html += '<div class="resume-section">EXPERIENCE</div>'
-        for exp in resume_data["experience"]:
+        for ei, exp in enumerate(resume_data["experience"]):
+            bullet_flags = exp_changes[ei] if ei < len(exp_changes) else []
             html += f'<div style="margin-top:6px;font-size:0.88rem;font-weight:700;color:#0f172a">{exp.get("title","")}</div>'
             html += f'<div style="font-size:0.82rem;color:#475569;margin-bottom:3px">{exp.get("company","")} &nbsp;·&nbsp; {exp.get("dates","")}</div>'
-            for b in exp.get("bullets", []):
-                bullet_html = _wrap(b, "bullet")
+            for bi, b in enumerate(exp.get("bullets", [])):
+                flag = bullet_flags[bi] if bi < len(bullet_flags) else False
+                bullet_html = _wrap_if(b, flag)
                 html += f'<div class="resume-bullet">• {bullet_html}</div>'
 
     if resume_data.get("education"):
         html += '<div class="resume-section">EDUCATION</div>'
         html += f'<div class="resume-body">{resume_data["education"]}</div>'
 
-    if original_text:
-        html += '<div style="margin-top:1rem;font-size:0.75rem;color:#94a3b8"><span style="background:#fef9c3;padding:1px 6px;border-radius:3px;border-left:3px solid #f59e0b">&nbsp;</span> Highlighted sections were rewritten to match this job</div>'
+    # Count changed items for the badge
+    n_changed = int(summary_changed) + sum(
+        sum(1 for f in row if f) for row in exp_changes
+    )
+    if n_changed:
+        label = f"{n_changed} section{'s' if n_changed != 1 else ''} rewritten to match this job"
+        html += f'<div style="margin-top:1rem;font-size:0.75rem;color:#94a3b8"><span style="background:#fef9c3;padding:1px 6px;border-radius:3px;border-left:3px solid #f59e0b">&nbsp;</span> {label}</div>'
 
     html += '</div>'
     return html
@@ -378,17 +372,13 @@ def _resume_to_text(resume_data: dict) -> str:
     return "\n".join(lines)
 
 
-def _generate_resume_api(job: dict) -> tuple[bytes | None, dict | None]:
-    """Call /api/generate-resume. Returns (pdf_bytes, resume_data) or (None, None) on error."""
+def _generate_resume_api(job: dict) -> tuple[bytes | None, dict | None, dict]:
+    """Call /api/generate-resume. Returns (pdf_bytes, resume_data, changes) or (None, None, {}) on error."""
     import base64
     profile = st.session_state.profile
     matched_skills = job.get("matched_skills", [])
-    original_text = ""
-    if st.session_state.uploaded_pdf_bytes:
-        try:
-            original_text = _extract_pdf_text(st.session_state.uploaded_pdf_bytes)
-        except Exception:
-            original_text = ""
+    # Use text extracted at upload time (backend pdfplumber) — avoids needing pdfplumber in frontend
+    original_text = st.session_state.get("uploaded_resume_text", "") or ""
 
     payload = {
         "profile": profile,
@@ -402,11 +392,12 @@ def _generate_resume_api(job: dict) -> tuple[bytes | None, dict | None]:
             data = resp.json()
             pdf_bytes = base64.b64decode(data["pdf_b64"])
             resume_data = data.get("resume_data", {})
-            return pdf_bytes, resume_data
+            changes = data.get("changes", {})
+            return pdf_bytes, resume_data, changes
         st.error(f"Resume generation failed: {resp.text}")
     except Exception as e:
         st.error(str(e))
-    return None, None
+    return None, None, {}
 
 
 def _send_feedback(job: dict, action: str):
@@ -435,12 +426,14 @@ def _send_feedback(job: dict, action: str):
 
 # ── Session state defaults ───────────────────────────────────────────────────
 defaults = {
+    "current_page": "Profile Setup",
     "profile": {},
     "jobs": [],
     "weights": {},
     "feedback_count": 0,
     "selected_skills": [],          # Feature 2: skills multiselect
     "uploaded_pdf_bytes": None,     # Feature 3: raw PDF bytes for resume rewrite
+    "uploaded_resume_text": "",     # Feature 3: raw extracted text for tailoring
     "accepted_jobs": [],            # Feature 4/6: list of accepted job dicts
     "accepted_job_ids": set(),      # Feature 5: O(1) lookup
     "rejected_job_ids": set(),      # tracks rejected jobs
@@ -451,6 +444,7 @@ defaults = {
     "generated_resume": None,       # legacy key kept for compatibility
     "parsed_resume_filename": None, # tracks which PDF has been parsed to prevent rerun loop
     "new_job_ids": set(),           # job_ids added in most recent refresh (for "New" badge)
+    "refresh_banner": None,         # persists refresh result message across st.rerun()
 }
 for k, v in defaults.items():
     if k not in st.session_state:
@@ -482,11 +476,14 @@ with st.sidebar:
     st.markdown("<hr style='border-color:#1e2333;margin:10px 0'>", unsafe_allow_html=True)
     st.markdown("<p style='font-size:0.68rem;font-weight:600;text-transform:uppercase;letter-spacing:0.1em;color:#4a5568;margin-bottom:6px'>Navigate</p>", unsafe_allow_html=True)
 
+    _PAGE_OPTIONS = ["Profile Setup", "Job Matches", "Accepted Jobs", "My Resumes", "Resume Preview", "Market Analytics"]
     page = st.radio(
         "Navigation",
-        ["Profile Setup", "Job Matches", "Accepted Jobs", "My Resumes", "Resume Preview", "Market Analytics"],
+        _PAGE_OPTIONS,
+        index=_PAGE_OPTIONS.index(st.session_state.get("current_page", "Profile Setup")),
         label_visibility="collapsed",
     )
+    st.session_state.current_page = page
 
     # Adaptive weights — collapsible at bottom of nav
     if st.session_state.weights:
@@ -543,6 +540,8 @@ if page == "Profile Setup":
                         )
                         if resp.status_code == 200:
                             parsed = resp.json()
+                            # Store raw text before merging into profile (raw_text is not a profile field)
+                            st.session_state.uploaded_resume_text = parsed.pop("raw_text", "")
                             st.session_state.profile.update(parsed)
                             # Sync parsed skills into selected_skills for the multiselect
                             existing = set(s.lower() for s in st.session_state.selected_skills)
@@ -609,8 +608,10 @@ if page == "Profile Setup":
     col3, col4 = st.columns(2)
     with col3:
         salary_min = st.number_input("Minimum Salary (USD)", min_value=0, max_value=500000, value=int(p.get("salary_min", 80000)), step=5000)
-        st.markdown("Preferred Locations <span style='color:#ef4444'>\\*</span> (comma-separated)", unsafe_allow_html=True)
-        locations_raw = st.text_input("Preferred Locations", value=", ".join(p.get("locations", [])), placeholder="Remote, Bay Area, New York...", label_visibility="collapsed")
+        st.markdown("Preferred Locations <span style='color:#ef4444'>\\*</span>", unsafe_allow_html=True)
+        st.caption("Remote is the default. Add cities like Seattle, New York to also see on-site roles there.")
+        loc_default = ", ".join(p.get("locations", [])) if p.get("locations") else "Remote"
+        locations_raw = st.text_input("Preferred Locations", value=loc_default, placeholder="Remote, Seattle, New York...", label_visibility="collapsed")
         preferred_industries = st.text_input("Preferred Industries", value=", ".join(p.get("preferred_industries", [])), placeholder="tech, healthcare, finance...")
     with col4:
         excluded_industries = st.text_input("Excluded Industries", value=", ".join(p.get("excluded_industries", [])), placeholder="defense, military...")
@@ -679,7 +680,8 @@ if page == "Profile Setup":
                     if found == 0:
                         st.warning(f"No matches found after filters ({total} candidates retrieved). Try relaxing salary, location, or experience filters.")
                     else:
-                        st.success(f"Found **{found} matches** from {total} candidates. Head to **Job Matches** to review them.")
+                        st.session_state.current_page = "Job Matches"
+                        st.rerun()
                 else:
                     st.error(f"Search failed: {resp.text}")
             except Exception as e:
@@ -696,6 +698,12 @@ elif page == "Job Matches":
 
     st.markdown('<div class="page-header"><h1>Your Top Matches</h1><p>Ranked by semantic fit, skill overlap, salary, and location. Accept, reject, or skip to teach the system your preferences.</p></div>', unsafe_allow_html=True)
 
+    # Show refresh result banner (persisted across st.rerun)
+    if st.session_state.refresh_banner:
+        level, msg = st.session_state.refresh_banner
+        st.session_state.refresh_banner = None
+        getattr(st, level)(msg)
+
     col_refresh, col_download, _ = st.columns([1.2, 1.2, 5])
     with col_refresh:
         if st.button("🔄 Refresh Jobs"):
@@ -703,9 +711,12 @@ elif page == "Job Matches":
                 try:
                     resp = httpx.post(f"{API_BASE}/refresh", timeout=60)
                     if resp.status_code == 200:
-                        new_count = resp.json().get("new_jobs", 0)
+                        rdata = resp.json()
+                        new_count = rdata.get("new_jobs", 0)
+                        dupes = rdata.get("duplicates_skipped", 0)
+                        date_range = rdata.get("date_range", "")
+                        date_note = f" · postings from {date_range}" if date_range else ""
                         if new_count > 0 and st.session_state.profile:
-                            # Re-run search so results include newly ingested jobs
                             old_ids = {j["job_id"] for j in st.session_state.jobs}
                             sresp = httpx.post(
                                 f"{API_BASE}/search",
@@ -718,13 +729,18 @@ elif page == "Job Matches":
                                 st.session_state.weights = sdata["weights_used"]
                                 new_ids = {j["job_id"] for j in st.session_state.jobs} - old_ids
                                 st.session_state.new_job_ids = new_ids
-                                st.success(f"Added {new_count} new jobs · results updated ({len(new_ids)} new in your matches).")
+                                st.session_state.refresh_banner = ("success",
+                                    f"✅ {new_count} new jobs added · {dupes} duplicates skipped{date_note} · "
+                                    f"{len(new_ids)} new in your top matches (marked 🆕)")
                             else:
-                                st.success(f"Added {new_count} new jobs. Click 'Find My Best Matches' to re-rank.")
+                                st.session_state.refresh_banner = ("success",
+                                    f"✅ {new_count} new jobs added · {dupes} duplicates skipped{date_note}. Re-search to see them.")
                         elif new_count == 0:
-                            st.info("No new jobs found from the API right now.")
+                            st.session_state.refresh_banner = ("info",
+                                f"All {dupes} fetched jobs were already in the index (Bloom Filter deduplicated){date_note}.")
                         else:
-                            st.success(f"Added {new_count} new jobs. Fill in your profile and search to see them.")
+                            st.session_state.refresh_banner = ("success",
+                                f"✅ {new_count} new jobs added · {dupes} duplicates skipped{date_note}. Fill in your profile and search.")
                         st.rerun()
                     else:
                         st.error("Refresh failed.")
@@ -733,18 +749,43 @@ elif page == "Job Matches":
 
     with col_download:
         if st.session_state.jobs:
-            job_ids = ",".join(j["job_id"] for j in st.session_state.jobs)
-            try:
-                resp = httpx.get(f"{API_BASE}/download-jobs", params={"job_ids": job_ids}, timeout=30)
-                if resp.status_code == 200:
-                    st.download_button("⬇️ Export CSV", data=resp.content, file_name="jobpilot_matches.csv", mime="text/csv")
-            except Exception:
-                pass
+            export_records = [
+                {
+                    "title": j.get("title", ""),
+                    "company": j.get("company", ""),
+                    "location": j.get("location", ""),
+                    "salary_min": j.get("salary_min", 0),
+                    "salary_max": j.get("salary_max", 0),
+                    "description": j.get("description", ""),
+                    "url": j.get("url", ""),
+                    "match_score": round(j.get("score", 0), 3),
+                    "matched_skills": j.get("matched_skills", []),
+                    "explanation": j.get("explanation", ""),
+                }
+                for j in st.session_state.jobs
+            ]
+            st.download_button(
+                "⬇️ Export JSON",
+                data=json.dumps(export_records, indent=2),
+                file_name="jobpilot_matches.json",
+                mime="application/json",
+            )
 
     if not st.session_state.jobs:
         st.markdown('<div class="info-box" style="margin-top:2rem">No matches loaded yet. Go to <strong>Profile Setup</strong> and click <strong>Find My Best Matches</strong>.</div>', unsafe_allow_html=True)
     else:
         st.markdown(f"<p style='color:#64748b;font-size:0.9rem;margin-bottom:1rem'>Showing <strong>{len(st.session_state.jobs)}</strong> matches · Feedback re-ranks results in real time</p>", unsafe_allow_html=True)
+
+        # Industry preference notice
+        pref_industries = st.session_state.profile.get("preferred_industries", [])
+        if pref_industries:
+            has_industry_match = any(
+                j.get("score_breakdown", {}).get("industry_score", 0.5) >= 1.0
+                for j in st.session_state.jobs
+            )
+            if not has_industry_match:
+                pref_str = ", ".join(pref_industries)
+                st.info(f"No top matches found in your preferred industries ({pref_str}). Showing best results from all industries — you can broaden your search or adjust filters.")
 
         for i, job in enumerate(st.session_state.jobs):
             job_id = job["job_id"]
@@ -852,11 +893,12 @@ elif page == "Job Matches":
                 resume_label = "🔄 Regenerate" if has_resume else "📄 Resume"
                 if st.button(resume_label, key=f"resume_{i}", type="primary", use_container_width=True):
                     with st.spinner("Generating tailored resume..."):
-                        pdf_bytes, resume_data = _generate_resume_api(job)
+                        pdf_bytes, resume_data, changes = _generate_resume_api(job)
                         if pdf_bytes:
                             st.session_state.resumes[job_id] = {
                                 "pdf_bytes": pdf_bytes,
                                 "resume_text": resume_data or {},
+                                "changes": changes,
                                 "job_title": job["title"],
                                 "company": job["company"],
                                 "timestamp": datetime.now().strftime("%b %d, %Y %H:%M"),
@@ -910,11 +952,12 @@ elif page == "Accepted Jobs":
                 btn_label = "🔄 Regenerate" if already_generated else "📄 Generate Resume"
                 if st.button(btn_label, key=f"gen_accepted_{job_id}", type="primary", use_container_width=True):
                     with st.spinner("Generating tailored resume..."):
-                        pdf_bytes, resume_data = _generate_resume_api(job)
+                        pdf_bytes, resume_data, changes = _generate_resume_api(job)
                         if pdf_bytes:
                             st.session_state.resumes[job_id] = {
                                 "pdf_bytes": pdf_bytes,
                                 "resume_text": resume_data or {},
+                                "changes": changes,
                                 "job_title": job["title"],
                                 "company": job["company"],
                                 "timestamp": datetime.now().strftime("%b %d, %Y %H:%M"),
@@ -922,8 +965,23 @@ elif page == "Accepted Jobs":
                             st.session_state.preview_resume_id = job_id
                             st.success("Resume ready! Go to **My Resumes** to preview and download.")
 
-            with st.expander("View Job Description"):
-                st.write(job.get("description", job.get("explanation", "No description available.")))
+            # Skills matched + explanation instead of truncated description
+            matched = job.get("matched_skills", [])
+            explanation = job.get("explanation", "")
+            url = job.get("url", "")
+            detail_parts = []
+            if matched:
+                chips = " ".join(
+                    f'<span style="display:inline-block;background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;border-radius:20px;padding:1px 10px;font-size:0.78rem;margin:2px 3px 2px 0">✓ {s}</span>'
+                    for s in matched[:8]
+                )
+                detail_parts.append(f'<div style="margin:6px 0 4px 0">{chips}</div>')
+            if explanation:
+                detail_parts.append(f'<div style="font-size:0.83rem;color:#475569;margin-bottom:4px">{explanation}</div>')
+            if url:
+                detail_parts.append(f'<div style="margin-top:4px"><a href="{url}" target="_blank" style="font-size:0.83rem;color:#1d4ed8;font-weight:600">Apply →</a></div>')
+            if detail_parts:
+                st.markdown("".join(detail_parts), unsafe_allow_html=True)
             st.markdown("<hr>", unsafe_allow_html=True)
 
 
@@ -972,10 +1030,11 @@ elif page == "My Resumes":
                     if accepted_job:
                         if st.button("🔄 Regenerate", key=f"regen_{job_id}", use_container_width=True):
                             with st.spinner("Regenerating..."):
-                                pdf_bytes, resume_data = _generate_resume_api(accepted_job)
+                                pdf_bytes, resume_data, changes = _generate_resume_api(accepted_job)
                                 if pdf_bytes:
                                     st.session_state.resumes[job_id]["pdf_bytes"] = pdf_bytes
                                     st.session_state.resumes[job_id]["resume_text"] = resume_data or {}
+                                    st.session_state.resumes[job_id]["changes"] = changes
                                     st.session_state.resumes[job_id]["timestamp"] = datetime.now().strftime("%b %d, %Y %H:%M")
                                     st.success("Regenerated!")
                                     st.rerun()
@@ -1018,15 +1077,10 @@ elif page == "Resume Preview":
             col_preview, col_edit = st.columns([1, 1])
             with col_preview:
                 st.markdown('<p class="section-label">Preview</p>', unsafe_allow_html=True)
-                original_text = ""
-                if st.session_state.uploaded_pdf_bytes:
-                    try:
-                        original_text = _extract_pdf_text(st.session_state.uploaded_pdf_bytes)
-                    except Exception:
-                        pass
+                changes = resume.get("changes", {})
                 # UI REDESIGN — A4 paper wrapper
                 st.markdown('<div class="jp-a4-wrapper">', unsafe_allow_html=True)
-                st.markdown(_resume_preview_html(resume_data, original_text), unsafe_allow_html=True)
+                st.markdown(_resume_preview_html(resume_data, changes), unsafe_allow_html=True)
                 st.markdown('</div>', unsafe_allow_html=True)
                 # Download sits below the preview
                 st.download_button(
@@ -1067,13 +1121,14 @@ elif page == "Resume Preview":
 # PAGE 6 — Market Analytics
 # ═══════════════════════════════════════════════════════════════════════════
 elif page == "Market Analytics":
-    # UI REDESIGN — topbar
-    _topbar("Market Analytics", "42,000+ indexed postings")
+    import pandas as pd
+    import altair as alt
 
-    st.markdown('<div class="page-header"><h1>Market Analytics</h1><p>Aggregate insights from 42,000+ indexed job postings.</p></div>', unsafe_allow_html=True)
+    _topbar("Market Analytics", "42,000+ indexed postings")
+    st.markdown('<div class="page-header"><h1>Market Analytics</h1><p>Aggregate insights computed from 42,000+ indexed job postings. Updates automatically after each Refresh Jobs.</p></div>', unsafe_allow_html=True)
 
     try:
-        resp = httpx.get(f"{API_BASE}/analytics", timeout=15)
+        resp = httpx.get(f"{API_BASE}/analytics", timeout=30)
         if resp.status_code != 200:
             st.error("Could not load analytics.")
             st.stop()
@@ -1082,35 +1137,94 @@ elif page == "Market Analytics":
         st.error(f"Could not reach API: {e}")
         st.stop()
 
-    remote = data["remote_vs_onsite"].get("remote", 0)
-    onsite = data["remote_vs_onsite"].get("onsite", 0)
-    remote_pct = int(remote / max(data["total_jobs"], 1) * 100)
+    remote  = data["remote_vs_onsite"].get("remote", 0)
+    onsite  = data["remote_vs_onsite"].get("onsite", 0)
+    total   = max(data["total_jobs"], 1)
+    remote_pct = int(remote / total * 100)
+    avg_sal = data.get("avg_salary", 0)
 
-    col1, col2, col3 = st.columns(3)
-    with col1:
+    # ── Metric cards ────────────────────────────────────────────────────────
+    c1, c2, c3, c4 = st.columns(4)
+    with c1:
         st.markdown(f'<div class="metric-card"><div class="metric-value">{data["total_jobs"]:,}</div><div class="metric-label">Total Jobs Indexed</div></div>', unsafe_allow_html=True)
-    with col2:
+    with c2:
         st.markdown(f'<div class="metric-card"><div class="metric-value">{remote:,}</div><div class="metric-label">Remote Positions ({remote_pct}%)</div></div>', unsafe_allow_html=True)
-    with col3:
+    with c3:
         st.markdown(f'<div class="metric-card"><div class="metric-value">{onsite:,}</div><div class="metric-label">On-site Positions</div></div>', unsafe_allow_html=True)
+    with c4:
+        avg_str = f"${avg_sal:,.0f}" if avg_sal else "N/A"
+        st.markdown(f'<div class="metric-card"><div class="metric-value">{avg_str}</div><div class="metric-label">Avg Listed Salary</div></div>', unsafe_allow_html=True)
 
     st.markdown("<br>", unsafe_allow_html=True)
 
+    # ── Row 1: Skills | Salary ───────────────────────────────────────────────
     col_skills, col_salary = st.columns(2)
+
     with col_skills:
         st.markdown('<p class="section-label">Top In-Demand Skills</p>', unsafe_allow_html=True)
+        st.caption("Counted from job description text across all postings")
         if data.get("top_skills"):
-            import pandas as pd
-            st.bar_chart(pd.DataFrame(data["top_skills"]).set_index("skill")["count"], height=300)
+            df_skills = pd.DataFrame(data["top_skills"])
+            chart = (
+                alt.Chart(df_skills)
+                .mark_bar(color="#1d4ed8")
+                .encode(
+                    x=alt.X("count:Q", title="Number of Job Postings"),
+                    y=alt.Y("skill:N", sort="-x", title="Skill"),
+                    tooltip=[
+                        alt.Tooltip("skill:N", title="Skill"),
+                        alt.Tooltip("count:Q", title="Postings"),
+                    ],
+                )
+                .properties(height=460)
+            )
+            st.altair_chart(chart, use_container_width=True)
+        else:
+            st.info("No skill data available.")
 
     with col_salary:
         st.markdown('<p class="section-label">Salary Distribution</p>', unsafe_allow_html=True)
+        st.caption("Jobs with listed salary between $20K–$300K")
         if data.get("salary_distribution"):
-            import pandas as pd
-            st.bar_chart(pd.DataFrame(data["salary_distribution"]).set_index("range")["count"], height=300)
+            df_sal = pd.DataFrame(data["salary_distribution"])
+            chart = (
+                alt.Chart(df_sal)
+                .mark_bar(color="#059669")
+                .encode(
+                    x=alt.X("range:N", sort=None, title="Salary Range (USD)",
+                            axis=alt.Axis(labelAngle=-40)),
+                    y=alt.Y("count:Q", title="Number of Jobs"),
+                    tooltip=[
+                        alt.Tooltip("range:N", title="Salary Range"),
+                        alt.Tooltip("count:Q", title="Jobs"),
+                    ],
+                )
+                .properties(height=460)
+            )
+            st.altair_chart(chart, use_container_width=True)
+        else:
+            st.info("No salary data available.")
 
     st.markdown("<hr>", unsafe_allow_html=True)
-    st.markdown('<p class="section-label">Jobs by Location (Top 15)</p>', unsafe_allow_html=True)
+
+    # ── Row 2: US Locations ──────────────────────────────────────────────────
+    st.markdown('<p class="section-label">Top US Hiring Locations</p>', unsafe_allow_html=True)
+    st.caption("US cities and remote postings only — international postings excluded")
     if data.get("jobs_by_location"):
-        import pandas as pd
-        st.bar_chart(pd.DataFrame(data["jobs_by_location"]).set_index("location")["count"], height=260)
+        df_loc = pd.DataFrame(data["jobs_by_location"])
+        chart = (
+            alt.Chart(df_loc)
+            .mark_bar(color="#7c3aed")
+            .encode(
+                x=alt.X("count:Q", title="Number of Job Postings"),
+                y=alt.Y("location:N", sort="-x", title="Location"),
+                tooltip=[
+                    alt.Tooltip("location:N", title="Location"),
+                    alt.Tooltip("count:Q", title="Postings"),
+                ],
+            )
+            .properties(height=380)
+        )
+        st.altair_chart(chart, use_container_width=True)
+    else:
+        st.info("No location data available.")

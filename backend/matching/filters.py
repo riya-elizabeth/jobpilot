@@ -87,10 +87,11 @@ def apply_hard_filters(jobs: list[dict], profile: dict) -> list[dict]:
             if wants_us_only and not is_remote and not is_us:
                 reasons.append(f"non-US location '{job_location}'")
             elif not wants_us_only:
+                wants_remote = "remote" in locations
+                specific_locs = [loc for loc in locations if loc != "remote"]
                 location_ok = (
-                    is_remote or
-                    any(loc in loc_lower for loc in locations) or
-                    "remote" in locations
+                    (wants_remote and is_remote) or
+                    any(loc in loc_lower for loc in specific_locs)
                 )
                 if not location_ok:
                     reasons.append(f"location '{job_location}' not in {locations}")
