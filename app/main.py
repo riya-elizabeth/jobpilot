@@ -445,6 +445,9 @@ defaults = {
     "parsed_resume_filename": None, # tracks which PDF has been parsed to prevent rerun loop
     "new_job_ids": set(),           # job_ids added in most recent refresh (for "New" badge)
     "refresh_banner": None,         # persists refresh result message across st.rerun()
+    # CHANGE: sort and time filter state for Job Matches page
+    "sort_order": "match",          # "match" or "date"
+    "time_filter": "all",           # "all", "1d", "3d", "7d", "30d"
 }
 for k, v in defaults.items():
     if k not in st.session_state:
@@ -572,18 +575,19 @@ if page == "Profile Setup":
         target_roles = st.text_input("Target Roles", value=", ".join(p.get("target_roles", [])), placeholder="ML Engineer, Data Scientist...", label_visibility="collapsed")
 
     with col2:
-        # Feature 2: Skills multiselect + custom add
+        # CHANGE: Skills multiselect — options include predefined + any parsed/custom skills
+        # so all session skills appear as selected (not just those in PREDEFINED_SKILLS)
         st.markdown("<p class='section-label' style='margin-bottom:4px'>Skills <span style='color:#ef4444'>*</span></p>", unsafe_allow_html=True)
 
+        extra_skills = [s for s in st.session_state.selected_skills if s not in PREDEFINED_SKILLS]
+        all_options = PREDEFINED_SKILLS + extra_skills
         selected = st.multiselect(
             "Select from common skills",
-            options=PREDEFINED_SKILLS,
-            default=[s for s in st.session_state.selected_skills if s in PREDEFINED_SKILLS],
+            options=all_options,
+            default=[s for s in st.session_state.selected_skills if s in all_options],
             label_visibility="collapsed",
         )
-        # Merge multiselect with any custom skills not in predefined list
-        custom_skills = [s for s in st.session_state.selected_skills if s not in PREDEFINED_SKILLS]
-        st.session_state.selected_skills = selected + custom_skills
+        st.session_state.selected_skills = selected
 
         # Custom skill add
         col_custom, col_add = st.columns([3, 1])
@@ -774,7 +778,68 @@ elif page == "Job Matches":
     if not st.session_state.jobs:
         st.markdown('<div class="info-box" style="margin-top:2rem">No matches loaded yet. Go to <strong>Profile Setup</strong> and click <strong>Find My Best Matches</strong>.</div>', unsafe_allow_html=True)
     else:
-        st.markdown(f"<p style='color:#64748b;font-size:0.9rem;margin-bottom:1rem'>Showing <strong>{len(st.session_state.jobs)}</strong> matches · Feedback re-ranks results in real time</p>", unsafe_allow_html=True)
+        # CHANGE: Target role boost label
+        target_roles_display = st.session_state.profile.get("target_roles", [])
+        if target_roles_display:
+            roles_str = " · ".join(target_roles_display)
+            st.markdown(f"<p style='color:#1d4ed8;font-size:0.85rem;margin-bottom:0.5rem'>🎯 Boosting: <strong>{roles_str}</strong> roles (+15% score for title matches)</p>", unsafe_allow_html=True)
+
+        # CHANGE: Sort control
+        sort_col, filter_col = st.columns([2, 5])
+        with sort_col:
+            sort_choice = st.radio(
+                "Sort by",
+                options=["Match score", "Posted date"],
+                index=0 if st.session_state.sort_order == "match" else 1,
+                horizontal=True,
+                key="sort_radio",
+            )
+            st.session_state.sort_order = "match" if sort_choice == "Match score" else "date"
+
+        # CHANGE: Time filter pills
+        with filter_col:
+            st.markdown("<p style='font-size:0.82rem;color:#64748b;margin-bottom:4px'>Filter by posted date</p>", unsafe_allow_html=True)
+            tf_cols = st.columns(5)
+            tf_labels = [("All", "all"), ("24 hours", "1d"), ("3 days", "3d"), ("7 days", "7d"), ("30 days", "30d")]
+            for col, (label, val) in zip(tf_cols, tf_labels):
+                is_active = st.session_state.time_filter == val
+                style = "background:#1d4ed8;color:#fff;border:1.5px solid #1d4ed8" if is_active else "background:#f8fafc;color:#374151;border:1.5px solid #e2e8f0"
+                with col:
+                    if st.button(label, key=f"tf_{val}", use_container_width=True):
+                        st.session_state.time_filter = val
+                        st.rerun()
+
+        # CHANGE: Apply sort and time filter to displayed jobs
+        from datetime import datetime as _dt, timedelta as _td
+        display_jobs = list(st.session_state.jobs)
+
+        # Time filter
+        if st.session_state.time_filter != "all":
+            days_map = {"1d": 1, "3d": 3, "7d": 7, "30d": 30}
+            cutoff = _dt.utcnow() - _td(days=days_map[st.session_state.time_filter])
+            filtered_by_date = []
+            for j in display_jobs:
+                pd_str = j.get("posted_date", "")
+                if pd_str:
+                    try:
+                        pd_dt = _dt.strptime(pd_str[:10], "%Y-%m-%d")
+                        if pd_dt >= cutoff:
+                            filtered_by_date.append(j)
+                    except ValueError:
+                        pass
+            if not filtered_by_date:
+                label_map = {"1d": "last 24 hours", "3d": "last 3 days", "7d": "last 7 days", "30d": "last 30 days"}
+                st.info(f"No jobs found in the {label_map[st.session_state.time_filter]} — try a wider range or use All. (Date info only available for live-refreshed jobs.)")
+                display_jobs = []
+            else:
+                display_jobs = filtered_by_date
+                st.caption(f"{len(display_jobs)} job{'s' if len(display_jobs) != 1 else ''} in {label_map[st.session_state.time_filter]}")
+
+        # Sort
+        if st.session_state.sort_order == "date":
+            display_jobs = sorted(display_jobs, key=lambda j: j.get("posted_date", "") or "", reverse=True)
+
+        st.markdown(f"<p style='color:#64748b;font-size:0.9rem;margin-bottom:1rem'>Showing <strong>{len(display_jobs)}</strong> matches · Feedback re-ranks results in real time</p>", unsafe_allow_html=True)
 
         # Industry preference notice
         pref_industries = st.session_state.profile.get("preferred_industries", [])
@@ -787,7 +852,7 @@ elif page == "Job Matches":
                 pref_str = ", ".join(pref_industries)
                 st.info(f"No top matches found in your preferred industries ({pref_str}). Showing best results from all industries — you can broaden your search or adjust filters.")
 
-        for i, job in enumerate(st.session_state.jobs):
+        for i, job in enumerate(display_jobs):
             job_id = job["job_id"]
             is_accepted = job_id in st.session_state.accepted_job_ids
             is_rejected = job_id in st.session_state.rejected_job_ids
@@ -825,6 +890,26 @@ elif page == "Job Matches":
             is_new = job_id in st.session_state.new_job_ids
             new_badge = '<span style="display:inline-block;background:#dcfce7;color:#15803d;border:1px solid #86efac;border-radius:20px;padding:2px 9px;font-size:0.78rem;font-weight:600;margin-left:4px">🆕 New</span>' if is_new else ""
 
+            # CHANGE: compute posted_date display string for this card
+            posted_raw = job.get("posted_date", "")
+            if posted_raw:
+                try:
+                    from datetime import datetime as _dt2
+                    _pd_dt = _dt2.strptime(posted_raw[:10], "%Y-%m-%d")
+                    _days_ago = (_dt2.utcnow() - _pd_dt).days
+                    if _days_ago == 0:
+                        posted_str = "Posted today"
+                    elif _days_ago == 1:
+                        posted_str = "Posted yesterday"
+                    elif _days_ago <= 30:
+                        posted_str = f"Posted {_days_ago}d ago"
+                    else:
+                        posted_str = f"Posted {_pd_dt.strftime('%b %d')}"
+                except ValueError:
+                    posted_str = f"Posted {posted_raw[:10]}"
+            else:
+                posted_str = "Date unknown"
+
             col_info, col_actions = st.columns([4, 1])
             with col_info:
                 # Determine left-border style from action state
@@ -846,7 +931,8 @@ elif page == "Job Matches":
                     <div class="job-meta">
                         🏢 <strong style="color:#374151">{job['company']}</strong> &nbsp;·&nbsp;
                         {"🌐 " if job.get("remote") else "📍 "}{remote_str} &nbsp;·&nbsp;
-                        💰 {salary_str}
+                        💰 {salary_str} &nbsp;·&nbsp;
+                        <span style="color:#94a3b8;font-size:0.82rem">{posted_str}</span>
                     </div>
                 </div>
                 """, unsafe_allow_html=True)

@@ -203,6 +203,19 @@ def apply_diversity_cap(
 def rank_jobs(jobs: list[dict], profile: dict, weights: Optional[dict] = None, top_n: int = 20) -> list[dict]:
     """Full ranking: score → sort → diversity cap (relax if needed) → top N."""
     scored = score_jobs(jobs, profile, weights)
+
+    # CHANGE: Target role title bonus — boost jobs whose title matches any target role by +0.15
+    target_roles = [r.lower().strip() for r in profile.get("target_roles", []) if r.strip()]
+    if target_roles:
+        for job in scored:
+            title_lower = job.get("title", "").lower()
+            if any(role in title_lower for role in target_roles):
+                job["score"] = min(1.0, round(job["score"] + 0.15, 4))
+                job["title_match_bonus"] = True
+            else:
+                job["title_match_bonus"] = False
+        scored.sort(key=lambda j: j["score"], reverse=True)
+
     diverse = apply_diversity_cap(scored, company_cap=2)
     # If strict cap yields very few results, relax cap to 3
     if len(diverse) < 10 and len(scored) >= 10:

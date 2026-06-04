@@ -20,6 +20,8 @@ class JobResult(BaseModel):
     explanation: str
     flag: Optional[str] = None
     description: str = ""
+    # CHANGE: posted_date for display and time filtering
+    posted_date: str = ""
 
 
 class SearchRequest(BaseModel):

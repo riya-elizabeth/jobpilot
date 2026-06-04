@@ -66,6 +66,8 @@ def normalize_kaggle(df: pd.DataFrame) -> pd.DataFrame:
         "industry": "",
         "remote": False,
         "url": "",
+        # CHANGE: posted_date — Kaggle dataset has no date column; defaults to empty
+        "posted_date": "",
     }
     for col, default in required.items():
         if col not in df.columns:
@@ -108,6 +110,8 @@ def normalize_jsearch(jobs: list[dict]) -> pd.DataFrame:
             "industry": j.get("employer_company_type", ""),
             "remote": j.get("job_is_remote", False),
             "url": j.get("job_apply_link", ""),
+            # CHANGE: posted_date from JSearch UTC datetime, truncated to date string
+            "posted_date": (j.get("job_posted_at_datetime_utc") or "")[:10],
         })
     df = pd.DataFrame(rows)
     df["job_id"] = df.apply(

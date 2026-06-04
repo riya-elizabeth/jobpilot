@@ -177,6 +177,8 @@ def make_ingestion_handler():
                 "industry": str(job.get("industry", "")),
                 "remote": bool(job.get("remote", False)),
                 "url": str(job.get("url", "")),
+                # CHANGE: posted_date for time-based filtering
+                "posted_date": str(job.get("posted_date", "") or ""),
             }],
             documents=[text],
         )

@@ -123,6 +123,8 @@ async def search_jobs(request: SearchRequest):
             explanation=explanation,
             flag=flag,
             description=str(job.get("description", "") or ""),
+            # CHANGE: pass posted_date through to frontend
+            posted_date=str(job.get("posted_date", "") or ""),
         ))
 
     return SearchResponse(

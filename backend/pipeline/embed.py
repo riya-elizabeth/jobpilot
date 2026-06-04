@@ -109,6 +109,8 @@ def build_index(parquet_path: str = str(SNAPSHOT_PATH), reset: bool = False):
             "industry": str(row.get("industry", "") or ""),
             "remote": bool(row.get("remote", False)),
             "url": str(row.get("url", "") or ""),
+            # CHANGE: posted_date stored as string in ChromaDB metadata
+            "posted_date": str(row.get("posted_date", "") or ""),
         })
 
     # Embed and upsert in batches
