@@ -148,9 +148,9 @@ def fetch_jsearch_live(queries: list[str], pages: int = 2) -> list[dict]:
     return all_jobs
 
 
-def fetch_jsearch(queries: list[str]) -> pd.DataFrame:
+def fetch_jsearch(queries: list[str], pages: int = 2) -> pd.DataFrame:
     if USE_LIVE_API:
-        raw = fetch_jsearch_live(queries)
+        raw = fetch_jsearch_live(queries, pages=pages)
         # Save to fixture for future offline use
         FIXTURE_PATH.parent.mkdir(exist_ok=True)
         with open(FIXTURE_PATH, "w") as f:

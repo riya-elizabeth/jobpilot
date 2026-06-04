@@ -141,8 +141,22 @@ async def refresh_jobs(request: Request):
         from pipeline.ingest import fetch_jsearch, FIXTURE_PATH
         from pipeline.pubsub import publish_jobs, make_ingestion_handler
 
-        queries = ["machine learning engineer", "data scientist", "software engineer remote"]
-        new_df = fetch_jsearch(queries)
+        # One query per persona archetype — pages=1 to stay within 200 req/month free tier
+        queries = [
+            # Aisha — ML career pivoter (entry/mid ML roles)
+            "machine learning engineer",
+            "junior machine learning engineer",
+            # Marcus — new grad (entry-level, no experience required)
+            "entry level data scientist",
+            "junior data analyst",
+            # Priya — experienced / niche (senior, high-salary roles)
+            "senior data scientist",
+            "staff machine learning engineer",
+            # Kenji — international / visa-constrained (full-time, big tech)
+            "data scientist full time",
+            "software engineer remote full time",
+        ]
+        new_df = fetch_jsearch(queries, pages=1)
 
         if new_df.empty:
             return {"status": "ok", "new_jobs": 0, "fetched": 0, "date_range": ""}

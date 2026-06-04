@@ -546,11 +546,15 @@ if page == "Profile Setup":
                             # Store raw text before merging into profile (raw_text is not a profile field)
                             st.session_state.uploaded_resume_text = parsed.pop("raw_text", "")
                             st.session_state.profile.update(parsed)
-                            # Sync parsed skills into selected_skills for the multiselect
-                            existing = set(s.lower() for s in st.session_state.selected_skills)
+                            # Sync parsed skills into the keyed multiselect state
+                            current_ms = list(st.session_state.get("skills_ms", st.session_state.selected_skills))
+                            existing = set(s.lower() for s in current_ms)
                             for skill in parsed.get("skills", []):
                                 if skill.lower() not in existing:
-                                    st.session_state.selected_skills.append(skill)
+                                    current_ms.append(skill)
+                                    existing.add(skill.lower())
+                            st.session_state.skills_ms = current_ms
+                            st.session_state.selected_skills = current_ms
                             st.session_state.parsed_resume_filename = uploaded.name
                             st.success("Resume parsed! Fields pre-filled below.")
                             st.rerun()
@@ -575,21 +579,29 @@ if page == "Profile Setup":
         target_roles = st.text_input("Target Roles", value=", ".join(p.get("target_roles", [])), placeholder="ML Engineer, Data Scientist...", label_visibility="collapsed")
 
     with col2:
-        # CHANGE: Skills multiselect — options include predefined + any parsed/custom skills
-        # so all session skills appear as selected (not just those in PREDEFINED_SKILLS)
         st.markdown("<p class='section-label' style='margin-bottom:4px'>Skills <span style='color:#ef4444'>*</span></p>", unsafe_allow_html=True)
 
-        extra_skills = [s for s in st.session_state.selected_skills if s not in PREDEFINED_SKILLS]
-        all_options = PREDEFINED_SKILLS + extra_skills
-        selected = st.multiselect(
-            "Select from common skills",
-            options=all_options,
-            default=[s for s in st.session_state.selected_skills if s in all_options],
-            label_visibility="collapsed",
-        )
-        st.session_state.selected_skills = selected
+        if "skills_ms" not in st.session_state:
+            st.session_state.skills_ms = list(st.session_state.selected_skills)
 
-        # Custom skill add
+        extra_skills = [s for s in st.session_state.skills_ms if s not in PREDEFINED_SKILLS]
+        all_options = PREDEFINED_SKILLS + extra_skills
+
+        # Wrap in a form so the dropdown doesn't rerun on each click —
+        # user can select as many skills as they want then press Apply.
+        with st.form("skills_form", clear_on_submit=False):
+            chosen = st.multiselect(
+                "Pick skills (select as many as you like, then click Apply)",
+                options=all_options,
+                default=st.session_state.skills_ms,
+                label_visibility="collapsed",
+            )
+            if st.form_submit_button("Apply skills", use_container_width=True):
+                st.session_state.skills_ms = chosen
+                st.session_state.selected_skills = chosen
+                st.rerun()
+
+        # Custom skill add (outside form so it works independently)
         col_custom, col_add = st.columns([3, 1])
         with col_custom:
             custom_input = st.text_input("Add a custom skill", placeholder="e.g. LangChain", label_visibility="collapsed", key="custom_skill_input")
@@ -597,8 +609,10 @@ if page == "Profile Setup":
             st.markdown("<br>", unsafe_allow_html=True)
             if st.button("Add", key="add_custom_skill"):
                 val = custom_input.strip()
-                if val and val not in st.session_state.selected_skills:
-                    st.session_state.selected_skills.append(val)
+                current = list(st.session_state.get("skills_ms", []))
+                if val and val not in current:
+                    st.session_state.skills_ms = current + [val]
+                    st.session_state.selected_skills = st.session_state.skills_ms
                     st.rerun()
 
         # Chip display
