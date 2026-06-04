@@ -66,7 +66,7 @@ def aisha_profile():
         "exclude_senior": True,
         "exclude_junior": False,
         "require_full_time": False,
-        "max_experience_years": 3,
+        "max_experience_years": 4,  # dealbreaker: no 5+ yrs required
     }
 
 
@@ -89,7 +89,7 @@ def marcus_profile():
         "exclude_senior": False,
         "exclude_junior": False,
         "require_full_time": True,
-        "max_experience_years": 0,
+        "max_experience_years": 2,  # dealbreaker: no 3+ yrs required
     }
 
 
@@ -135,5 +135,5 @@ def kenji_profile():
         "exclude_senior": False,
         "exclude_junior": False,
         "require_full_time": True,
-        "max_experience_years": 1,
+        "max_experience_years": 3,  # fresh grad, no strict experience dealbreaker
     }

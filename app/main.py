@@ -634,6 +634,13 @@ if page == "Profile Setup":
     with col4:
         excluded_industries = st.text_input("Excluded Industries", value=", ".join(p.get("excluded_industries", [])), placeholder="defense, military...")
         min_company_size = st.number_input("Min Company Size (employees, 0 = any)", min_value=0, value=int(p.get("min_company_size", 0)), step=10)
+        max_years_required = st.number_input(
+            "Max years experience required in job postings (0 = any)",
+            min_value=0, max_value=40,
+            value=int(p.get("max_experience_years", 10)),
+            step=1,
+            help="Filter out postings that require more experience than this. Set 2 for new grad, 4 for career pivoter, 0 to see all.",
+        )
 
     st.markdown("<hr>", unsafe_allow_html=True)
     st.markdown('<p class="section-label">Filters</p>', unsafe_allow_html=True)
@@ -644,6 +651,15 @@ if page == "Profile Setup":
         exclude_senior = st.checkbox("Exclude Senior / Staff titles", value=p.get("exclude_senior", False))
     with col_c:
         exclude_junior = st.checkbox("Exclude Junior / Entry titles", value=p.get("exclude_junior", False))
+
+    _JOB_TYPE_OPTIONS = ["Contract", "Temporary", "Part-time", "Freelance", "Internship", "Volunteer", "Unpaid"]
+    _default_excl = [t.capitalize() for t in p.get("exclude_job_types", [])]
+    exclude_job_types = st.multiselect(
+        "Exclude job types",
+        options=_JOB_TYPE_OPTIONS,
+        default=[t for t in _default_excl if t in _JOB_TYPE_OPTIONS],
+        help="Remove these employment types from results. Visa sponsorship automatically excludes Contract, Temporary, Freelance, Part-time.",
+    )
 
     st.markdown("<br>", unsafe_allow_html=True)
 
@@ -683,7 +699,8 @@ if page == "Profile Setup":
             "exclude_senior": exclude_senior,
             "exclude_junior": exclude_junior,
             "require_full_time": needs_visa,
-            "max_experience_years": int(years_exp) + 2,
+            "max_experience_years": int(max_years_required),
+            "exclude_job_types": [t.lower() for t in exclude_job_types],
         }
 
         with st.spinner("Finding your best matches..."):

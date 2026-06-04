@@ -20,3 +20,4 @@ class UserProfile(BaseModel):
     exclude_junior: bool = False
     require_full_time: bool = False
     max_experience_years: int = 10
+    exclude_job_types: list[str] = Field(default_factory=list)

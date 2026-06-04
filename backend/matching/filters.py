@@ -96,9 +96,9 @@ def apply_hard_filters(jobs: list[dict], profile: dict) -> list[dict]:
                 if not location_ok:
                     reasons.append(f"location '{job_location}' not in {locations}")
 
-        # 3. Experience required vs user level
-        if job_exp_required > max_exp + 2:  # allow 2yr buffer
-            reasons.append(f"requires {job_exp_required}yr exp, user has {max_exp}yr")
+        # 3. Experience required vs user's stated cap (0 = no cap)
+        if max_exp > 0 and job_exp_required > max_exp:
+            reasons.append(f"requires {job_exp_required}yr exp, cap is {max_exp}yr")
 
         # 4. Company size
         if min_company_size > 0 and company_size > 0 and company_size < min_company_size:
@@ -108,9 +108,21 @@ def apply_hard_filters(jobs: list[dict], profile: dict) -> list[dict]:
         if needs_visa and not sponsors_visa:
             reasons.append("no visa sponsorship")
 
-        # 6. Contract/temp jobs (visa-incompatible or user preference)
-        if require_full_time and any(ct in job_type for ct in CONTRACT_JOB_TYPES):
-            reasons.append(f"job type '{job_type}' not full-time")
+        # 6. Job-type exclusions (contract / temp / internship / volunteer / unpaid etc.)
+        exclude_types = [t.lower().strip() for t in profile.get("exclude_job_types", [])]
+        # Visa-constrained users implicitly exclude contract/temp/freelance/part-time
+        if needs_visa:
+            exclude_types = list(set(exclude_types) | {"contract", "temporary", "freelance", "part-time"})
+        # Backward-compat: honour legacy require_full_time flag
+        if require_full_time and not exclude_types:
+            exclude_types = list(CONTRACT_JOB_TYPES)
+        if exclude_types:
+            if any(t in job_type for t in exclude_types):
+                reasons.append(f"job type '{job_type}' excluded")
+            # Catch unpaid/volunteer/internship even when job_type field says full-time
+            title_check = {"unpaid", "volunteer", "internship", "intern"} & set(exclude_types)
+            if title_check and any(kw in title.lower() for kw in title_check):
+                reasons.append(f"title indicates excluded type")
 
         # 7. Industry exclusions (e.g. Aisha: no defense)
         # Check both industry field AND title/description for defense keywords
