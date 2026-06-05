@@ -20,7 +20,7 @@ from pipeline.embed import embed_query, get_chroma_collection
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-# One query per persona archetype — pages=1 to stay within 200 req/month free tier.
+# One query per persona archetype — pages=3 per query (~6 req per refresh with 2 queries).
 # Exported so scheduler.py can import the same list without duplication.
 REFRESH_QUERIES = [
     "machine learning engineer",
@@ -141,14 +141,22 @@ async def search_jobs(request: SearchRequest):
     if not candidates:
         return SearchResponse(jobs=[], total_candidates=0, weights_used=weights)
 
+    # Step 1b: Attach full description to each candidate before filtering.
+    # embed_text only holds 300 chars — not enough for experience regex to work.
+    # The Parquet desc_map has the full text and is lazy-loaded once.
+    desc_map = _get_desc_map()
+    for job in candidates:
+        jid = job.get("job_id", "")
+        if jid in desc_map:
+            job["description"] = desc_map[jid]
+
     # Step 2: Hard filters
     filtered = apply_hard_filters(candidates, profile)
 
     # Step 3: Score + diversity + rank
     ranked = rank_jobs(filtered, profile, weights=weights, top_n=request.top_n)
 
-    # Step 4: Enrich with full description
-    desc_map = _get_desc_map()
+    # Step 4: Enrich with full description (desc_map already loaded above; fill any gaps)
     for job in ranked:
         if not job.get("description"):
             jid = job.get("job_id", "")
@@ -189,6 +197,7 @@ async def search_jobs(request: SearchRequest):
                 flag=flag,
                 description=str(job.get("description", "") or ""),
                 posted_date=str(job.get("posted_date", "") or ""),
+                experience_years=int(job.get("experience_years", 0) or 0),
             )
         )
 
@@ -212,7 +221,7 @@ async def refresh_jobs(request: Request, body: RefreshRequest | None = None):
             body.locations if body else [],
         )
         logger.info(f"[refresh] Using {len(queries)} queries: {queries}")
-        new_df = fetch_jsearch(queries, pages=1)
+        new_df = fetch_jsearch(queries, pages=3)
         if new_df.empty:
             return {
                 "status": "ok",

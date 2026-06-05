@@ -15,11 +15,12 @@ logger = logging.getLogger(__name__)
 DB_PATH = Path(__file__).parent.parent / "data" / "feedback.db"
 
 DEFAULT_WEIGHTS = {
-    "w1_embedding": 0.35,
-    "w2_skill": 0.30,
-    "w3_salary": 0.15,
+    "w1_embedding": 0.33,
+    "w2_skill": 0.28,
+    "w3_salary": 0.14,
     "w4_location": 0.10,
     "w5_industry": 0.10,
+    "w6_experience": 0.05,
 }
 
 

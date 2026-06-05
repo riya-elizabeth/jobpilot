@@ -10,11 +10,12 @@ from typing import Optional
 logger = logging.getLogger(__name__)
 
 DEFAULT_WEIGHTS = {
-    "w1_embedding": 0.35,
-    "w2_skill": 0.30,
-    "w3_salary": 0.15,
+    "w1_embedding": 0.33,
+    "w2_skill": 0.28,
+    "w3_salary": 0.14,
     "w4_location": 0.10,
     "w5_industry": 0.10,
+    "w6_experience": 0.05,
 }
 
 
@@ -87,6 +88,23 @@ def _location_score(job: dict, preferred_locations: list[str]) -> float:
     return 0.3
 
 
+def _experience_score(job_exp_required: int, user_years: int) -> float:
+    """0–1 score for how well job's required experience matches the user's actual years.
+    Neutral (0.5) when either side is unknown. Perfect match within 1 year = 1.0.
+    Gap of 4+ years (over or under-qualified) = 0.25."""
+    if job_exp_required == 0 or user_years == 0:
+        return 0.5
+    gap = abs(user_years - job_exp_required)
+    if gap <= 1:
+        return 1.0
+    elif gap == 2:
+        return 0.75
+    elif gap == 3:
+        return 0.5
+    else:
+        return 0.25
+
+
 def _industry_score(job_industry: str, preferred_industries: list[str]) -> float:
     """1.0 if preferred industry, 0.5 neutral."""
     if not preferred_industries or not job_industry:
@@ -111,12 +129,14 @@ def score_jobs(
         salary_min (float)
         locations (list[str])
         preferred_industries (list[str])
+        years_experience (int)
     """
     w = weights or DEFAULT_WEIGHTS
     user_skills = profile.get("skills", [])
     user_salary_min = float(profile.get("salary_min", 0))
     preferred_locations = profile.get("locations", [])
     preferred_industries = profile.get("preferred_industries", [])
+    user_years = int(profile.get("years_experience", 0))
 
     scored = []
     for job in jobs:
@@ -125,6 +145,7 @@ def score_jobs(
         salary_sc = _salary_score(float(job.get("salary_min", 0) or 0), user_salary_min)
         location_sc = _location_score(job, preferred_locations)
         industry_sc = _industry_score(job.get("industry", ""), preferred_industries)
+        experience_sc = _experience_score(int(job.get("experience_years", 0) or 0), user_years)
 
         total = (
             w["w1_embedding"] * embedding_sim
@@ -132,6 +153,7 @@ def score_jobs(
             + w["w3_salary"] * salary_sc
             + w["w4_location"] * location_sc
             + w["w5_industry"] * industry_sc
+            + w.get("w6_experience", 0.05) * experience_sc
         )
 
         job = dict(job)
@@ -142,6 +164,7 @@ def score_jobs(
             "salary_score": round(salary_sc, 3),
             "location_score": round(location_sc, 3),
             "industry_score": round(industry_sc, 3),
+            "experience_score": round(experience_sc, 3),
         }
         job["matched_skills"] = _get_matched_skills(user_skills, job.get("skills", ""), job.get("embed_text", ""))
         scored.append(job)

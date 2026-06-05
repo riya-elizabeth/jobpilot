@@ -7,8 +7,10 @@ import os
 import json
 import hashlib
 import logging
+import re
 import requests
 import pandas as pd
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -24,6 +26,7 @@ SNAPSHOT_PATH = DATA_DIR / "jobs_snapshot.parquet"
 FIXTURE_PATH = DATA_DIR / "jsearch_fixture.json"
 
 JSEARCH_URL = "https://jsearch.p.rapidapi.com/search"
+JSEARCH_MAX_WORKERS = 3
 JSEARCH_HEADERS = {
     "X-RapidAPI-Key": JSEARCH_API_KEY,
     "X-RapidAPI-Host": "jsearch.p.rapidapi.com",
@@ -33,6 +36,39 @@ JSEARCH_HEADERS = {
 def job_id(title: str, company: str, location: str) -> str:
     raw = f"{title.lower().strip()}{company.lower().strip()}{location.lower().strip()}"
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
+
+
+def _parse_experience_years(text: str) -> int:
+    """Extract minimum required years of experience from description text.
+    Takes the lower bound when a range is given (e.g. '5-10 years' → 5).
+    Returns 0 if no pattern found."""
+    if not text:
+        return 0
+    import html as _html
+    t = _html.unescape(text).lower()
+    patterns = [
+        # "5-10 years experience" / "5 to 10 years of experience"
+        r'(\d+)\s*(?:[-–]|to)\s*\d+\s*\+?\s*years?\'?\s+(?:of\s+)?(?:\w+\s+){0,6}experience',
+        # "5+ years experience" / "5+ years of experience"
+        r'(\d+)\s*\+\s*years?\'?\s+(?:of\s+)?(?:\w+\s+){0,6}experience',
+        # "5 years experience" / "5 years of experience" / "5 years' experience"
+        r'(\d+)\s*years?\'?\s+(?:of\s+)?(?:\w+\s+){0,4}experience',
+        # "minimum [of] 5 years"
+        r'minimum\s+(?:of\s+)?(\d+)\s*\+?\s*years?',
+        # "at least 5 years"
+        r'at\s+least\s+(\d+)\s*\+?\s*years?',
+        # "experience: 5+ years" or "experience of 5 years"
+        r'experience[:\s]+(?:of\s+)?(\d+)\s*\+?\s*years?',
+        # "1+ years" standalone (common in bullet-point job requirements)
+        r'(\d+)\s*\+\s*years?\b',
+    ]
+    found = []
+    for pattern in patterns:
+        for m in re.findall(pattern, t):
+            val = int(m if isinstance(m, str) else m[0] if m else 0)
+            if 1 <= val <= 30:
+                found.append(val)
+    return min(found) if found else 0
 
 
 def normalize_kaggle(df: pd.DataFrame) -> pd.DataFrame:
@@ -72,6 +108,10 @@ def normalize_kaggle(df: pd.DataFrame) -> pd.DataFrame:
     for col, default in required.items():
         if col not in df.columns:
             df[col] = default
+
+    # Parse experience_years from description text when the column is missing or all zeros
+    if df["experience_years"].eq(0).all():
+        df["experience_years"] = df["description"].fillna("").apply(_parse_experience_years)
 
     # Derive remote from location string
     if "remote" not in df.columns or df["remote"].dtype == object:
@@ -129,30 +169,37 @@ def load_kaggle(csv_path: str) -> pd.DataFrame:
     return normalize_kaggle(df)
 
 
-def fetch_jsearch_live(queries: list[str], pages: int = 2) -> list[dict]:
+def fetch_jsearch_live(queries: list[str], pages: int = 3) -> list[dict]:
     """Fetch fresh jobs from JSearch API. Consumes ~len(queries)*pages requests."""
+
+    def _fetch_page(query: str, page: int) -> list[dict]:
+        try:
+            params = {"query": query, "page": page, "num_pages": 1}
+            logger.info(f"JSearch API call: GET {JSEARCH_URL} params={params}")
+            resp = requests.get(
+                JSEARCH_URL,
+                headers=JSEARCH_HEADERS,
+                params=params,
+                timeout=30,
+            )
+            resp.raise_for_status()
+            data = resp.json().get("data", [])
+            logger.info(f"JSearch API response: {resp.status_code}, {len(data)} jobs for '{query}' page {page}")
+            return data
+        except Exception as e:
+            logger.warning(f"JSearch fetch failed for '{query}' page {page}: {e}")
+            return []
+
+    tasks = [(q, p) for q in queries for p in range(1, pages + 1)]
     all_jobs = []
-    for query in queries:
-        for page in range(1, pages + 1):
-            try:
-                params = {"query": query, "page": page, "num_pages": 1}
-                logger.info(f"JSearch API call: GET {JSEARCH_URL} params={params}")
-                resp = requests.get(
-                    JSEARCH_URL,
-                    headers=JSEARCH_HEADERS,
-                    params=params,
-                    timeout=30,
-                )
-                resp.raise_for_status()
-                data = resp.json().get("data", [])
-                all_jobs.extend(data)
-                logger.info(f"JSearch API response: {resp.status_code}, {len(data)} jobs for '{query}' page {page}")
-            except Exception as e:
-                logger.warning(f"JSearch fetch failed for '{query}' page {page}: {e}")
+    with ThreadPoolExecutor(max_workers=JSEARCH_MAX_WORKERS) as executor:
+        futures = {executor.submit(_fetch_page, q, p): (q, p) for q, p in tasks}
+        for future in as_completed(futures):
+            all_jobs.extend(future.result())
     return all_jobs
 
 
-def fetch_jsearch(queries: list[str], pages: int = 2) -> pd.DataFrame:
+def fetch_jsearch(queries: list[str], pages: int = 3) -> pd.DataFrame:
     if USE_LIVE_API:
         raw = fetch_jsearch_live(queries, pages=pages)
         # Save to fixture for future offline use

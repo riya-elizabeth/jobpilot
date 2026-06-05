@@ -35,18 +35,18 @@ WEIGHT_MIN = 0.05        # floor — no weight goes below this
 WEIGHT_MAX = 0.60        # ceiling
 
 Action = Literal[
-    "boost_embedding", "boost_skill", "boost_salary", "boost_location", "boost_industry",
-    "decay_embedding", "decay_skill", "decay_salary", "decay_location", "decay_industry",
+    "boost_embedding", "boost_skill", "boost_salary", "boost_location", "boost_industry", "boost_experience",
+    "decay_embedding", "decay_skill", "decay_salary", "decay_location", "decay_industry", "decay_experience",
     "no_op",
 ]
 
 ACTIONS: list[str] = [
-    "boost_embedding", "boost_skill", "boost_salary", "boost_location", "boost_industry",
-    "decay_embedding", "decay_skill", "decay_salary", "decay_location", "decay_industry",
+    "boost_embedding", "boost_skill", "boost_salary", "boost_location", "boost_industry", "boost_experience",
+    "decay_embedding", "decay_skill", "decay_salary", "decay_location", "decay_industry", "decay_experience",
     "no_op",
 ]
 
-WEIGHT_KEYS = ["w1_embedding", "w2_skill", "w3_salary", "w4_location", "w5_industry"]
+WEIGHT_KEYS = ["w1_embedding", "w2_skill", "w3_salary", "w4_location", "w5_industry", "w6_experience"]
 
 
 def discretize_state(job: dict, profile: dict) -> str:
@@ -109,11 +109,13 @@ def _apply_action(weights: dict, action: str) -> dict:
         "boost_salary": "w3_salary",
         "boost_location": "w4_location",
         "boost_industry": "w5_industry",
+        "boost_experience": "w6_experience",
         "decay_embedding": "w1_embedding",
         "decay_skill": "w2_skill",
         "decay_salary": "w3_salary",
         "decay_location": "w4_location",
         "decay_industry": "w5_industry",
+        "decay_experience": "w6_experience",
     }
     if action == "no_op":
         return w
@@ -153,6 +155,7 @@ def process_feedback(
             "salary_score": "boost_salary",
             "location_score": "boost_location",
             "industry_score": "boost_industry",
+            "experience_score": "boost_experience",
         }
         chosen_action = signal_to_weight.get(best_signal, "boost_embedding")
     elif action == "reject":
@@ -165,6 +168,7 @@ def process_feedback(
             "salary_score": "decay_salary",
             "location_score": "decay_location",
             "industry_score": "decay_industry",
+            "experience_score": "decay_experience",
         }
         chosen_action = signal_to_weight.get(best_signal, "decay_embedding")
     else:

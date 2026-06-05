@@ -907,6 +907,20 @@ elif page == "Job Matches":
                 else (f"${job['salary_min']:,.0f}+" if job.get("salary_min") else "Salary not listed")
             )
             remote_str = "Remote" if job.get("remote") else job.get("location", "Location not listed")
+            exp_years = job.get("experience_years", 0)
+            title_lower = job.get("title", "").lower()
+            if exp_years:
+                exp_str = f"{exp_years}+ yrs req'd"
+            elif any(kw in title_lower for kw in ("staff", "principal", "director", "vp", "head of")):
+                exp_str = "Senior-level (8+ yrs)"
+            elif any(kw in title_lower for kw in ("senior", "sr.", "sr ")):
+                exp_str = "Senior (5+ yrs)"
+            elif any(kw in title_lower for kw in ("lead",)):
+                exp_str = "Lead (4+ yrs)"
+            elif any(kw in title_lower for kw in ("junior", "entry", "associate", "intern")):
+                exp_str = "Entry level"
+            else:
+                exp_str = "Exp not specified"
 
             if is_accepted:
                 card_class = "jp-card-accepted"
@@ -971,6 +985,7 @@ elif page == "Job Matches":
                         🏢 <strong style="color:#374151">{job['company']}</strong> &nbsp;·&nbsp;
                         {"🌐 " if job.get("remote") else "📍 "}{remote_str} &nbsp;·&nbsp;
                         💰 {salary_str} &nbsp;·&nbsp;
+                        🎯 {exp_str} &nbsp;·&nbsp;
                         <span style="color:#94a3b8;font-size:0.82rem">{posted_str}</span>
                     </div>
                 </div>
@@ -1217,15 +1232,16 @@ elif page == "Resume Preview":
                     use_container_width=True,
                 )
             with col_edit:
-                st.markdown('<p class="section-label">Edit before downloading</p>', unsafe_allow_html=True)
+                st.markdown('<p class="section-label">Plain text (read-only reference)</p>', unsafe_allow_html=True)
                 plain_text = _resume_to_text(resume_data)
-                edited = st.text_area(
-                    "Edit resume text",
+                st.text_area(
+                    "Resume plain text",
                     value=plain_text,
                     height=620,
                     label_visibility="collapsed",
+                    disabled=True,
                 )
-                st.caption(f"{len(edited)} chars · Edits here are for review only — the PDF reflects the AI-generated version.")
+                st.caption(f"{len(plain_text)} chars · Use this to copy sections. Download the PDF above for the formatted version.")
         else:
             col_dl, _ = st.columns([1, 3])
             with col_dl:
