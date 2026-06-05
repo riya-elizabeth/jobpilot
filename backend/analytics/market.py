@@ -1,5 +1,5 @@
 """
-Market analytics from the full job snapshot.
+Market analytics from the SQLite jobs database.
 Pre-computes aggregate insights: top skills (from descriptions), salary distribution,
 US-only job locations, remote split.
 """
@@ -10,8 +10,6 @@ from pathlib import Path
 import pandas as pd
 
 logger = logging.getLogger(__name__)
-
-SNAPSHOT_PATH = Path(__file__).parent.parent / "data" / "jobs_snapshot.parquet"
 
 # Unambiguous tech skills to scan for in job descriptions.
 # Single-letter / short tokens (r, go) excluded — too many false positives.
@@ -50,10 +48,12 @@ def _is_us_or_remote(loc: str) -> bool:
 
 
 def load_snapshot() -> pd.DataFrame:
-    if not SNAPSHOT_PATH.exists():
-        logger.warning("Snapshot not found — returning empty DataFrame")
-        return pd.DataFrame()
-    return pd.read_parquet(SNAPSHOT_PATH)
+    from db.jobs import as_dataframe, init_db
+    init_db()
+    df = as_dataframe()
+    if df.empty:
+        logger.warning("Jobs DB is empty — returning empty DataFrame")
+    return df
 
 
 def top_skills(df: pd.DataFrame, n: int = 20) -> list[dict]:

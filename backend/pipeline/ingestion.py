@@ -78,6 +78,10 @@ def make_ingestion_handler(stats: IngestionStats):
             }],
             documents=[text],
         )
+
+        from db.jobs import insert_job
+        insert_job({**job, "job_id": key})
+
         stats.add_ingested()
         logger.info(f"Ingested: {job.get('title')} @ {job.get('company')}")
         return True
