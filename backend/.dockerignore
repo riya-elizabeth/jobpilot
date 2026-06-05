@@ -4,7 +4,6 @@
 .venv/
 tests/
 .pytest_cache/
-chroma_db/
 data/*.zip
 data/kaggle_jobs.csv
 benchmark.py
