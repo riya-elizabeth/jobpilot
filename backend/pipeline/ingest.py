@@ -91,6 +91,8 @@ def normalize_kaggle(df: pd.DataFrame) -> pd.DataFrame:
 
 def normalize_jsearch(jobs: list[dict]) -> pd.DataFrame:
     """Normalize JSearch API response to standard schema."""
+    if not jobs:
+        return pd.DataFrame()
     rows = []
     for j in jobs:
         rows.append({
@@ -101,7 +103,7 @@ def normalize_jsearch(jobs: list[dict]) -> pd.DataFrame:
             "salary_max": j.get("job_max_salary") or 0.0,
             "description": j.get("job_description", ""),
             "skills": ", ".join(j.get("job_required_skills") or []),
-            "job_type": j.get("job_employment_type", "FULLTIME").lower(),
+            "job_type": (j.get("job_employment_type") or "FULLTIME").lower(),
             "experience_years": j.get("job_required_experience", {}).get(
                 "required_experience_in_months", 0
             ) // 12,
@@ -137,7 +139,7 @@ def fetch_jsearch_live(queries: list[str], pages: int = 2) -> list[dict]:
                     JSEARCH_URL,
                     headers=JSEARCH_HEADERS,
                     params={"query": query, "page": page, "num_pages": 1},
-                    timeout=10,
+                    timeout=30,
                 )
                 resp.raise_for_status()
                 data = resp.json().get("data", [])

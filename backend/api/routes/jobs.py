@@ -1,14 +1,15 @@
 """Job search and refresh endpoints."""
-import logging
-import os
-from pathlib import Path
 
+import io
+import json
+import logging
+import time
+
+import pandas as pd
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
-import io
-import csv
 
-from api.schemas.jobs import SearchRequest, SearchResponse, JobResult
+from api.schemas.jobs import SearchRequest, SearchResponse, JobResult, RefreshRequest
 from matching.retrieval import retrieve_bge
 from matching.filters import apply_hard_filters
 from matching.scorer import rank_jobs
@@ -18,6 +19,29 @@ from pipeline.embed import embed_query, get_chroma_collection
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+
+# One query per persona archetype — pages=1 to stay within 200 req/month free tier.
+# Exported so scheduler.py can import the same list without duplication.
+REFRESH_QUERIES = [
+    "machine learning engineer",
+    # "junior machine learning engineer",
+    # "entry level data scientist",
+    # "junior data analyst",
+    # "senior data scientist",
+    # "staff machine learning engineer",
+    # "data scientist full time",
+    # "software engineer remote full time",
+]
+
+
+def build_user_queries(target_roles: list[str]) -> list[str]:
+    """Build JSearch query strings from the user's target roles.
+    Falls back to REFRESH_QUERIES when no roles are provided."""
+    roles = [r.strip() for r in target_roles if r and r.strip()]
+    if not roles:
+        return REFRESH_QUERIES
+    return roles[:4]  # cap at 4 to protect JSearch's 200 req/month free tier
+
 
 # Lazy-loaded shared model (loaded once at first request)
 _model = None
@@ -31,7 +55,7 @@ def _get_desc_map() -> dict:
     if _desc_cache is None:
         try:
             from pipeline.ingest import SNAPSHOT_PATH
-            import pandas as pd
+
             df = pd.read_parquet(str(SNAPSHOT_PATH), columns=["job_id", "description"])
             _desc_cache = dict(zip(df["job_id"], df["description"].fillna("")))
             logger.info(f"Description cache loaded: {len(_desc_cache):,} entries")
@@ -45,28 +69,65 @@ def get_model():
     global _model
     if _model is None:
         from sentence_transformers import SentenceTransformer
+
         _model = SentenceTransformer("BAAI/bge-small-en-v1.5")
     return _model
 
 
 def build_query_text(profile: dict) -> str:
-    """Build a query string from the user profile for embedding."""
     target = ", ".join(profile.get("target_roles", []))
     skills = ", ".join(profile.get("skills", []))
     locations = ", ".join(profile.get("locations", []))
     return f"{target}. Skills: {skills}. Location: {locations}."
 
 
+def _append_to_snapshot(new_df: pd.DataFrame) -> None:
+    """Append new jobs to the Parquet snapshot, deduping by job_id."""
+    from pipeline.ingest import SNAPSHOT_PATH
+
+    try:
+        if SNAPSHOT_PATH.exists():
+            existing = pd.read_parquet(SNAPSHOT_PATH)
+            combined = pd.concat([existing, new_df], ignore_index=True)
+            combined = combined.drop_duplicates(subset="job_id")
+            combined.to_parquet(SNAPSHOT_PATH, index=False)
+            logger.info(f"Snapshot updated: {len(combined):,} total jobs")
+        else:
+            new_df.to_parquet(SNAPSHOT_PATH, index=False)
+    except Exception as e:
+        logger.warning(f"Snapshot update failed (non-fatal): {e}")
+
+
+def _compute_date_range() -> str:
+    """Read posting dates from the JSearch fixture for the refresh banner."""
+    from pipeline.ingest import FIXTURE_PATH
+
+    try:
+        if FIXTURE_PATH.exists():
+            with open(FIXTURE_PATH) as f:
+                raw_jobs = json.load(f)
+            dates = [
+                j.get("job_posted_at_datetime_utc", "")
+                for j in raw_jobs
+                if j.get("job_posted_at_datetime_utc")
+            ]
+            if dates:
+                dates_sorted = sorted(dates)
+                oldest, newest = dates_sorted[0][:10], dates_sorted[-1][:10]
+                return f"{oldest} to {newest}" if oldest != newest else oldest
+    except Exception:
+        pass
+    return ""
+
+
 @router.post("/search", response_model=SearchResponse)
 async def search_jobs(request: SearchRequest):
     profile = request.profile.model_dump()
 
-    # Build profile embedding
     query_text = build_query_text(profile)
     model = get_model()
     query_embedding = embed_query(query_text, model)
 
-    # Load current Q-Learning weights
     weights = load_weights()
 
     # Step 1: ANN retrieval (top 200 candidates)
@@ -80,7 +141,7 @@ async def search_jobs(request: SearchRequest):
     # Step 3: Score + diversity + rank
     ranked = rank_jobs(filtered, profile, weights=weights, top_n=request.top_n)
 
-    # Step 4: Enrich with full description — parquet for Kaggle jobs, embed_text fallback for JSearch jobs
+    # Step 4: Enrich with full description
     desc_map = _get_desc_map()
     for job in ranked:
         if not job.get("description"):
@@ -88,16 +149,13 @@ async def search_jobs(request: SearchRequest):
             if jid in desc_map:
                 job["description"] = desc_map[jid]
             else:
-                # JSearch jobs aren't in the parquet; extract description from embed_text
-                # embed_text format: "{title}. Skills: {skills}. {description[:300]}"
                 embed_text = job.get("embed_text", "")
                 skills_marker = ". Skills: "
                 idx = embed_text.find(skills_marker)
                 if idx != -1:
-                    rest = embed_text[idx + len(skills_marker):]
-                    # skip past the skills list to the description (find ". " after skills)
+                    rest = embed_text[idx + len(skills_marker) :]
                     dot_idx = rest.find(". ")
-                    job["description"] = rest[dot_idx + 2:] if dot_idx != -1 else rest
+                    job["description"] = rest[dot_idx + 2 :] if dot_idx != -1 else rest
                 else:
                     job["description"] = embed_text
 
@@ -106,26 +164,27 @@ async def search_jobs(request: SearchRequest):
     for job in ranked:
         explanation = generate_explanation(job, profile)
         flag = generate_flag(job, profile)
-        results.append(JobResult(
-            job_id=job.get("job_id", ""),
-            title=job.get("title", ""),
-            company=job.get("company", ""),
-            location=job.get("location", ""),
-            salary_min=float(job.get("salary_min", 0) or 0),
-            salary_max=float(job.get("salary_max", 0) or 0),
-            skills=job.get("skills", ""),
-            job_type=job.get("job_type", ""),
-            remote=bool(job.get("remote", False)),
-            url=job.get("url", ""),
-            score=job.get("score", 0),
-            score_breakdown=job.get("score_breakdown", {}),
-            matched_skills=job.get("matched_skills", []),
-            explanation=explanation,
-            flag=flag,
-            description=str(job.get("description", "") or ""),
-            # CHANGE: pass posted_date through to frontend
-            posted_date=str(job.get("posted_date", "") or ""),
-        ))
+        results.append(
+            JobResult(
+                job_id=job.get("job_id", ""),
+                title=job.get("title", ""),
+                company=job.get("company", ""),
+                location=job.get("location", ""),
+                salary_min=float(job.get("salary_min", 0) or 0),
+                salary_max=float(job.get("salary_max", 0) or 0),
+                skills=job.get("skills", ""),
+                job_type=job.get("job_type", ""),
+                remote=bool(job.get("remote", False)),
+                url=job.get("url", ""),
+                score=job.get("score", 0),
+                score_breakdown=job.get("score_breakdown", {}),
+                matched_skills=job.get("matched_skills", []),
+                explanation=explanation,
+                flag=flag,
+                description=str(job.get("description", "") or ""),
+                posted_date=str(job.get("posted_date", "") or ""),
+            )
+        )
 
     return SearchResponse(
         jobs=results,
@@ -135,105 +194,61 @@ async def search_jobs(request: SearchRequest):
 
 
 @router.post("/refresh")
-async def refresh_jobs(request: Request):
-    """Pull fresh jobs from JSearch and ingest via Pub/Sub pipeline."""
+async def refresh_jobs(request: Request, body: RefreshRequest | None = None):
+    """Fetch fresh jobs from JSearch and push through the streaming pipeline."""
     try:
-        from pipeline.ingest import fetch_jsearch, FIXTURE_PATH
-        from pipeline.pubsub import publish_jobs, make_ingestion_handler
+        from pipeline.ingest import fetch_jsearch
+        from pipeline import queue_bus
+        from pipeline.ingestion import IngestionStats
 
-        # One query per persona archetype — pages=1 to stay within 200 req/month free tier
-        queries = [
-            # Aisha — ML career pivoter (entry/mid ML roles)
-            "machine learning engineer",
-            "junior machine learning engineer",
-            # Marcus — new grad (entry-level, no experience required)
-            "entry level data scientist",
-            "junior data analyst",
-            # Priya — experienced / niche (senior, high-salary roles)
-            "senior data scientist",
-            "staff machine learning engineer",
-            # Kenji — international / visa-constrained (full-time, big tech)
-            "data scientist full time",
-            "software engineer remote full time",
-        ]
+        queries = build_user_queries(body.target_roles if body else [])
+        logger.info(f"[refresh] Using {len(queries)} queries: {queries}")
         new_df = fetch_jsearch(queries, pages=1)
-
         if new_df.empty:
-            return {"status": "ok", "new_jobs": 0, "fetched": 0, "date_range": ""}
+            return {
+                "status": "ok",
+                "new_jobs": 0,
+                "fetched": 0,
+                "duplicates_skipped": 0,
+                "date_range": "",
+            }
 
-        jobs_list = new_df.to_dict(orient="records")
-        publish_jobs(jobs_list)
+        stats: IngestionStats = request.app.state.ingest_stats
+        pre_ingested = stats.ingested
+        pre_skipped = stats.skipped
 
-        # Compute posting date range from fixture metadata (before normalization loses dates)
-        date_range = ""
-        try:
-            import json as _json
-            if FIXTURE_PATH.exists():
-                with open(FIXTURE_PATH) as f:
-                    raw_jobs = _json.load(f)
-                dates = [
-                    j.get("job_posted_at_datetime_utc", "")
-                    for j in raw_jobs
-                    if j.get("job_posted_at_datetime_utc")
-                ]
-                if dates:
-                    dates_sorted = sorted(dates)
-                    oldest = dates_sorted[0][:10]
-                    newest = dates_sorted[-1][:10]
-                    date_range = f"{oldest} to {newest}" if oldest != newest else oldest
-        except Exception:
-            pass
+        records = new_df.to_dict(orient="records")
+        queue_bus.publish(records)
 
-        # Process the queue synchronously — count only truly new (non-duplicate) jobs
-        handler, flush_bloom = make_ingestion_handler()
-        ingested = 0
-        skipped = 0
-        from pipeline.pubsub import _local_queue
-        import queue
-        import json
-        while True:
-            try:
-                raw = _local_queue.get_nowait()
-                if handler(json.loads(raw)):
-                    ingested += 1
-                else:
-                    skipped += 1
-            except queue.Empty:
+        # Short bounded wait (5s) so the frontend gets real counts for its banner
+        # and the follow-up /search call sees newly-ingested jobs.
+        deadline = time.monotonic() + 5.0
+        target = pre_ingested + pre_skipped + len(records)
+        while time.monotonic() < deadline:
+            if stats.ingested + stats.skipped >= target:
                 break
-        if ingested > 0:
-            flush_bloom()  # persist bloom filter so next refresh sees these as duplicates
+            time.sleep(0.05)
 
-            # Append truly new jobs to Parquet snapshot so analytics reflect them
-            try:
-                from pipeline.ingest import SNAPSHOT_PATH
-                import pandas as pd
-                # Only append jobs that passed dedup (ingested count > 0 means some were new)
-                # Re-filter new_df against bloom isn't easy here; append full new_df and
-                # deduplicate by job_id so the snapshot stays clean
-                if SNAPSHOT_PATH.exists():
-                    existing = pd.read_parquet(SNAPSHOT_PATH)
-                    combined = pd.concat([existing, new_df], ignore_index=True)
-                    combined = combined.drop_duplicates(subset="job_id")
-                    combined.to_parquet(SNAPSHOT_PATH, index=False)
-                    logger.info(f"Snapshot updated: {len(combined):,} total jobs")
-                else:
-                    new_df.to_parquet(SNAPSHOT_PATH, index=False)
-            except Exception as e:
-                logger.warning(f"Snapshot update failed (non-fatal): {e}")
+        new_jobs = stats.ingested - pre_ingested
+        dupes = stats.skipped - pre_skipped
+        still_processing = (new_jobs + dupes) < len(records)
 
-            # Invalidate analytics cache so next visit to Market Analytics recomputes
+        if new_jobs > 0:
+            _append_to_snapshot(new_df)
+            request.app.state.flush_bloom()
             try:
                 request.app.state.analytics_cache.clear()
-                logger.info("Analytics cache cleared — will recompute on next request")
+                logger.info("Analytics cache cleared after refresh")
             except Exception as e:
                 logger.warning(f"Cache invalidation failed (non-fatal): {e}")
 
         return {
             "status": "ok",
-            "new_jobs": ingested,
-            "fetched": len(jobs_list),
-            "duplicates_skipped": skipped,
-            "date_range": date_range,
+            "new_jobs": new_jobs,
+            "fetched": len(records),
+            "duplicates_skipped": dupes,
+            "still_processing": still_processing,
+            "date_range": _compute_date_range(),
         }
     except Exception as e:
         logger.error(f"Refresh failed: {e}")
@@ -242,10 +257,7 @@ async def refresh_jobs(request: Request):
 
 @router.get("/download-jobs")
 async def download_jobs(job_ids: str = ""):
-    """Return top matched jobs as downloadable CSV."""
-    # In practice called with jobs already ranked; here we return from snapshot
     from pipeline.ingest import SNAPSHOT_PATH
-    import pandas as pd
 
     if not SNAPSHOT_PATH.exists():
         raise HTTPException(status_code=404, detail="No job snapshot found")
@@ -255,7 +267,17 @@ async def download_jobs(job_ids: str = ""):
         ids = job_ids.split(",")
         df = df[df["job_id"].isin(ids)]
 
-    df = df[["title", "company", "location", "salary_min", "salary_max", "description", "url"]].head(50)
+    df = df[
+        [
+            "title",
+            "company",
+            "location",
+            "salary_min",
+            "salary_max",
+            "description",
+            "url",
+        ]
+    ].head(50)
 
     output = io.StringIO()
     df.to_csv(output, index=False)

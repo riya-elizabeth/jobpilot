@@ -1,6 +1,10 @@
 from typing import Optional
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from api.schemas.common import UserProfile
+
+
+class RefreshRequest(BaseModel):
+    target_roles: list[str] = Field(default_factory=list)
 
 
 class JobResult(BaseModel):

@@ -744,7 +744,12 @@ elif page == "Job Matches":
         if st.button("🔄 Refresh Jobs"):
             with st.spinner("Fetching latest postings..."):
                 try:
-                    resp = httpx.post(f"{API_BASE}/refresh", timeout=60)
+                    target_roles = (st.session_state.profile or {}).get("target_roles", [])
+                    resp = httpx.post(
+                        f"{API_BASE}/refresh",
+                        json={"target_roles": target_roles},
+                        timeout=60,
+                    )
                     if resp.status_code == 200:
                         rdata = resp.json()
                         new_count = rdata.get("new_jobs", 0)
