@@ -34,13 +34,19 @@ REFRESH_QUERIES = [
 ]
 
 
-def build_user_queries(target_roles: list[str]) -> list[str]:
-    """Build JSearch query strings from the user's target roles.
-    Falls back to REFRESH_QUERIES when no roles are provided."""
+def build_user_queries(target_roles: list[str], locations: list[str] | None = None) -> list[str]:
+    """Build JSearch query strings from the user's target roles and locations.
+    Falls back to REFRESH_QUERIES when no roles are provided.
+    When locations are given, produces role+location combos capped at 4 queries."""
     roles = [r.strip() for r in target_roles if r and r.strip()]
+    locs = [l.strip() for l in (locations or []) if l and l.strip()]
     if not roles:
         return REFRESH_QUERIES
-    return roles[:4]  # cap at 4 to protect JSearch's 200 req/month free tier
+    if not locs:
+        return roles[:4]
+    # Cross product of up to 2 roles × 2 locations = max 4 queries
+    queries = [f"{role} in {loc}" for role in roles[:2] for loc in locs[:2]]
+    return queries[:4]
 
 
 # Lazy-loaded shared model (loaded once at first request)
@@ -201,7 +207,10 @@ async def refresh_jobs(request: Request, body: RefreshRequest | None = None):
         from pipeline import queue_bus
         from pipeline.ingestion import IngestionStats
 
-        queries = build_user_queries(body.target_roles if body else [])
+        queries = build_user_queries(
+            body.target_roles if body else [],
+            body.locations if body else [],
+        )
         logger.info(f"[refresh] Using {len(queries)} queries: {queries}")
         new_df = fetch_jsearch(queries, pages=1)
         if new_df.empty:

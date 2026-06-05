@@ -744,10 +744,13 @@ elif page == "Job Matches":
         if st.button("🔄 Refresh Jobs"):
             with st.spinner("Fetching latest postings..."):
                 try:
-                    target_roles = (st.session_state.profile or {}).get("target_roles", [])
+                    profile = st.session_state.profile or {}
                     resp = httpx.post(
                         f"{API_BASE}/refresh",
-                        json={"target_roles": target_roles},
+                        json={
+                            "target_roles": profile.get("target_roles", []),
+                            "locations": profile.get("locations", []),
+                        },
                         timeout=60,
                     )
                     if resp.status_code == 200:

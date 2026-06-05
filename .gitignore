@@ -32,3 +32,6 @@ supervisord.log
 supervisord.pid
 node_modules/
 *.zip
+
+Labs/
+Lecture*/

@@ -135,16 +135,18 @@ def fetch_jsearch_live(queries: list[str], pages: int = 2) -> list[dict]:
     for query in queries:
         for page in range(1, pages + 1):
             try:
+                params = {"query": query, "page": page, "num_pages": 1}
+                logger.info(f"JSearch API call: GET {JSEARCH_URL} params={params}")
                 resp = requests.get(
                     JSEARCH_URL,
                     headers=JSEARCH_HEADERS,
-                    params={"query": query, "page": page, "num_pages": 1},
+                    params=params,
                     timeout=30,
                 )
                 resp.raise_for_status()
                 data = resp.json().get("data", [])
                 all_jobs.extend(data)
-                logger.info(f"JSearch: fetched {len(data)} jobs for '{query}' page {page}")
+                logger.info(f"JSearch API response: {resp.status_code}, {len(data)} jobs for '{query}' page {page}")
             except Exception as e:
                 logger.warning(f"JSearch fetch failed for '{query}' page {page}: {e}")
     return all_jobs

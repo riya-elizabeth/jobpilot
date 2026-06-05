@@ -27,7 +27,7 @@ Graders use only the **frontend URL**. Frontend's `API_BASE` points at the backe
 
 ```bash
 PROJECT=jobpilot-498200
-REGION=us-central1
+REGION=us-west1
 REPO=jobpilot
 
 gcloud config set project $PROJECT
@@ -96,7 +96,7 @@ gcloud run deploy jobpilot-backend \
   --timeout 300 \
   --min-instances 0 --max-instances 2 \
   --set-secrets ANTHROPIC_API_KEY=anthropic-api-key:latest,JSEARCH_API_KEY=jsearch-api-key:latest \
-  --set-env-vars USE_LIVE_API=false
+  --set-env-vars USE_LIVE_API=true
 
 BACKEND_URL=$(gcloud run services describe jobpilot-backend --region $REGION --format='value(status.url)')
 echo "$BACKEND_URL"

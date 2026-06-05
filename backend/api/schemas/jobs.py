@@ -5,6 +5,7 @@ from api.schemas.common import UserProfile
 
 class RefreshRequest(BaseModel):
     target_roles: list[str] = Field(default_factory=list)
+    locations: list[str] = Field(default_factory=list)
 
 
 class JobResult(BaseModel):
