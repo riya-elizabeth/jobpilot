@@ -2,6 +2,7 @@
 Resume PDF parser.
 Flow: PDF upload → pdfplumber text extraction → Claude API → structured profile dict.
 """
+
 import json
 import logging
 import os
@@ -12,8 +13,10 @@ import pdfplumber
 
 logger = logging.getLogger(__name__)
 
+
 def _get_client():
     return anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY", ""))
+
 
 PARSE_PROMPT = """You are a resume parser. Extract structured information from the resume text below.
 
@@ -41,6 +44,7 @@ Resume text:
 def extract_text_from_pdf(pdf_bytes: bytes) -> str:
     """Extract raw text from PDF bytes using pdfplumber."""
     import io
+
     text_parts = []
     with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
         for page in pdf.pages:
@@ -64,16 +68,19 @@ def parse_resume(pdf_bytes: bytes) -> dict:
         return profile
 
     # Truncate to ~3000 chars for Claude parse prompt only; raw_text is stored full
-    truncated = raw_text[:3000]
+    truncated = raw_text[::]
 
     try:
         response = _get_client().messages.create(
+            # TODO: adjust model and max_tokens as needed based on prompt length and response size
             model="claude-haiku-4-5-20251001",  # fast + cheap for parsing
-            max_tokens=1024,
-            messages=[{
-                "role": "user",
-                "content": PARSE_PROMPT.format(resume_text=truncated),
-            }],
+            max_tokens=5000,
+            messages=[
+                {
+                    "role": "user",
+                    "content": PARSE_PROMPT.format(resume_text=truncated),
+                }
+            ],
         )
         content = response.content[0].text.strip()
         # Extract JSON block robustly — handles markdown fences and trailing text
@@ -91,7 +98,9 @@ def parse_resume(pdf_bytes: bytes) -> dict:
         profile["target_roles"] = list(profile.get("target_roles") or [])
         profile["years_experience"] = int(profile.get("years_experience") or 0)
         profile["raw_text"] = raw_text  # full text for resume tailoring
-        logger.info(f"Parsed resume: {len(profile['skills'])} skills, {profile['years_experience']}yr exp")
+        logger.info(
+            f"Parsed resume: {len(profile['skills'])} skills, {profile['years_experience']}yr exp"
+        )
         return profile
     except Exception as e:
         logger.error(f"Resume parsing failed: {e}")
