@@ -32,9 +32,11 @@ MODEL_NAME = "BAAI/bge-small-en-v1.5"
 
 
 def build_embed_text(row: pd.Series) -> str:
-    """Construct the text to embed for a job posting."""
+    """Construct the text to embed for a job posting.
+    No manual truncation — sentence_transformers truncates at the model's
+    512-token limit, so passing the full description maximises signal."""
     skills_str = row.get("skills", "") or ""
-    description = str(row.get("description", "") or "")[:300]
+    description = str(row.get("description", "") or "")
     title = str(row.get("title", "") or "")
     return f"{title}. Skills: {skills_str}. {description}"
 

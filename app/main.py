@@ -79,15 +79,7 @@ section[data-testid="stMain"] {
     padding: 1.1rem 1.3rem;
     margin-bottom: 0.8rem;
 }
-.jp-card-skipped {
-    background: #fafafa;
-    border: 0.5px solid #eaecf0;
-    border-left: 3px solid #94a3b8;
-    border-radius: 9px;
-    box-shadow: 0 1px 4px rgba(0,0,0,0.05);
-    padding: 1.1rem 1.3rem;
-    margin-bottom: 0.8rem;
-}
+
 .jp-section-card {
     background: #ffffff;
     border: 0.5px solid #eaecf0;
@@ -400,12 +392,12 @@ def _generate_resume_api(job: dict) -> tuple[bytes | None, dict | None, dict]:
     return None, None, {}
 
 
-def _send_feedback(job: dict, action: str):
+def _send_feedback(job: dict, action: str, reject_reason: str | None = None):
     """Send feedback to API, update weights, refresh job list."""
     try:
         resp = httpx.post(
             f"{API_BASE}/feedback",
-            json={"job": job, "profile": st.session_state.profile, "action": action},
+            json={"job": job, "profile": st.session_state.profile, "action": action, "reject_reason": reject_reason},
             timeout=15,
         )
         if resp.status_code == 200:
@@ -418,7 +410,19 @@ def _send_feedback(job: dict, action: str):
                 timeout=60,
             )
             if resp2.status_code == 200:
-                st.session_state.jobs = resp2.json()["jobs"]
+                jobs = resp2.json()["jobs"]
+                rejected = st.session_state.rejected_job_ids
+                st.session_state.jobs = (
+                    [j for j in jobs if j["job_id"] not in rejected] +
+                    [j for j in jobs if j["job_id"] in rejected]
+                )
+            else:
+                # Search didn't run yet — sort the existing list in place
+                rejected = st.session_state.rejected_job_ids
+                st.session_state.jobs = (
+                    [j for j in st.session_state.jobs if j["job_id"] not in rejected] +
+                    [j for j in st.session_state.jobs if j["job_id"] in rejected]
+                )
             st.rerun()
     except Exception as e:
         st.error(f"Feedback failed: {e}")
@@ -437,7 +441,9 @@ defaults = {
     "accepted_jobs": [],            # Feature 4/6: list of accepted job dicts
     "accepted_job_ids": set(),      # Feature 5: O(1) lookup
     "rejected_job_ids": set(),      # tracks rejected jobs
-    "skipped_job_ids": set(),       # tracks skipped jobs
+
+    "pending_reject_id": None,      # job awaiting rejection reason
+    "pending_reject_job": None,
     "resume_job_ids": set(),        # tracks jobs with generated resumes
     "resumes": {},                  # Feature 7: job_id → {pdf_bytes, resume_text, job_title, company, ts}
     "preview_resume_id": None,      # Feature 8: which resume to preview
@@ -445,13 +451,15 @@ defaults = {
     "parsed_resume_filename": None, # tracks which PDF has been parsed to prevent rerun loop
     "new_job_ids": set(),           # job_ids added in most recent refresh (for "New" badge)
     "refresh_banner": None,         # persists refresh result message across st.rerun()
-    # CHANGE: sort and time filter state for Job Matches page
     "sort_order": "match",          # "match" or "date"
-    "time_filter": "all",           # "all", "1d", "3d", "7d", "30d"
 }
 for k, v in defaults.items():
     if k not in st.session_state:
         st.session_state[k] = v
+
+# Apply any pending programmatic navigation before widgets render
+if "_nav_pending" in st.session_state:
+    st.session_state.nav_radio = st.session_state.pop("_nav_pending")
 
 
 # UI REDESIGN — Sidebar
@@ -480,10 +488,12 @@ with st.sidebar:
     st.markdown("<p style='font-size:0.68rem;font-weight:600;text-transform:uppercase;letter-spacing:0.1em;color:#4a5568;margin-bottom:6px'>Navigate</p>", unsafe_allow_html=True)
 
     _PAGE_OPTIONS = ["Profile Setup", "Job Matches", "Accepted Jobs", "My Resumes", "Resume Preview", "Market Analytics"]
+    if "nav_radio" not in st.session_state:
+        st.session_state.nav_radio = st.session_state.get("current_page", "Profile Setup")
     page = st.radio(
         "Navigation",
         _PAGE_OPTIONS,
-        index=_PAGE_OPTIONS.index(st.session_state.get("current_page", "Profile Setup")),
+        key="nav_radio",
         label_visibility="collapsed",
     )
     st.session_state.current_page = page
@@ -493,7 +503,8 @@ with st.sidebar:
         st.markdown("<hr style='border-color:#1e2333;margin:14px 0 10px 0'>", unsafe_allow_html=True)
         with st.expander("⚙️ Adaptive Weights", expanded=False):
             labels = {"w1_embedding": "Semantic", "w2_skill": "Skills",
-                      "w3_salary": "Salary", "w4_location": "Location", "w5_industry": "Industry"}
+                      "w3_salary": "Salary", "w4_location": "Location",
+                      "w5_industry": "Industry", "w6_experience": "Experience"}
             for k, v in st.session_state.weights.items():
                 st.progress(float(v), text=f"{labels.get(k, k)}: {v:.2f}")
 
@@ -555,6 +566,13 @@ if page == "Profile Setup":
                                     existing.add(skill.lower())
                             st.session_state.skills_ms = current_ms
                             st.session_state.selected_skills = current_ms
+                            # Fetch this profile's learned weights now that we know who they are
+                            try:
+                                wr = httpx.post(f"{API_BASE}/weights", json=st.session_state.profile, timeout=5)
+                                if wr.status_code == 200:
+                                    st.session_state.weights = wr.json()["weights"]
+                            except Exception:
+                                pass
                             st.session_state.parsed_resume_filename = uploaded.name
                             st.success("Resume parsed! Fields pre-filled below.")
                             st.rerun()
@@ -708,7 +726,12 @@ if page == "Profile Setup":
                 resp = httpx.post(f"{API_BASE}/search", json={"profile": st.session_state.profile, "top_n": 20}, timeout=60)
                 if resp.status_code == 200:
                     data = resp.json()
-                    st.session_state.jobs = data["jobs"]
+                    jobs = data["jobs"]
+                    rejected = st.session_state.rejected_job_ids
+                    st.session_state.jobs = (
+                        [j for j in jobs if j["job_id"] not in rejected] +
+                        [j for j in jobs if j["job_id"] in rejected]
+                    )
                     st.session_state.weights = data["weights_used"]
                     total = data.get("total_candidates", 0)
                     found = len(st.session_state.jobs)
@@ -716,6 +739,7 @@ if page == "Profile Setup":
                         st.warning(f"No matches found after filters ({total} candidates retrieved). Try relaxing salary, location, or experience filters.")
                     else:
                         st.session_state.current_page = "Job Matches"
+                        st.session_state._nav_pending = "Job Matches"
                         st.rerun()
                 else:
                     st.error(f"Search failed: {resp.text}")
@@ -731,7 +755,7 @@ elif page == "Job Matches":
     match_badge = f'<span class="jp-topbar-badge">{len(st.session_state.jobs)} matches loaded</span>' if st.session_state.jobs else ""
     _topbar("Job Matches", "Ranked results", match_badge)
 
-    st.markdown('<div class="page-header"><h1>Your Top Matches</h1><p>Ranked by semantic fit, skill overlap, salary, and location. Accept, reject, or skip to teach the system your preferences.</p></div>', unsafe_allow_html=True)
+    st.markdown('<div class="page-header"><h1>Your Top Matches</h1><p>Ranked by semantic fit, skill overlap, salary, and location. Accept or reject to teach the system your preferences.</p></div>', unsafe_allow_html=True)
 
     # Show refresh result banner (persisted across st.rerun)
     if st.session_state.refresh_banner:
@@ -768,7 +792,12 @@ elif page == "Job Matches":
                             )
                             if sresp.status_code == 200:
                                 sdata = sresp.json()
-                                st.session_state.jobs = sdata["jobs"]
+                                jobs = sdata["jobs"]
+                                rejected = st.session_state.rejected_job_ids
+                                st.session_state.jobs = (
+                                    [j for j in jobs if j["job_id"] not in rejected] +
+                                    [j for j in jobs if j["job_id"] in rejected]
+                                )
                                 st.session_state.weights = sdata["weights_used"]
                                 new_ids = {j["job_id"] for j in st.session_state.jobs} - old_ids
                                 st.session_state.new_job_ids = new_ids
@@ -823,60 +852,8 @@ elif page == "Job Matches":
             roles_str = " · ".join(target_roles_display)
             st.markdown(f"<p style='color:#1d4ed8;font-size:0.85rem;margin-bottom:0.5rem'>🎯 Boosting: <strong>{roles_str}</strong> roles (+15% score for title matches)</p>", unsafe_allow_html=True)
 
-        # CHANGE: Sort control
-        sort_col, filter_col = st.columns([2, 5])
-        with sort_col:
-            sort_choice = st.radio(
-                "Sort by",
-                options=["Match score", "Posted date"],
-                index=0 if st.session_state.sort_order == "match" else 1,
-                horizontal=True,
-                key="sort_radio",
-            )
-            st.session_state.sort_order = "match" if sort_choice == "Match score" else "date"
-
-        # CHANGE: Time filter pills
-        with filter_col:
-            st.markdown("<p style='font-size:0.82rem;color:#64748b;margin-bottom:4px'>Filter by posted date</p>", unsafe_allow_html=True)
-            tf_cols = st.columns(5)
-            tf_labels = [("All", "all"), ("24 hours", "1d"), ("3 days", "3d"), ("7 days", "7d"), ("30 days", "30d")]
-            for col, (label, val) in zip(tf_cols, tf_labels):
-                is_active = st.session_state.time_filter == val
-                style = "background:#1d4ed8;color:#fff;border:1.5px solid #1d4ed8" if is_active else "background:#f8fafc;color:#374151;border:1.5px solid #e2e8f0"
-                with col:
-                    if st.button(label, key=f"tf_{val}", use_container_width=True):
-                        st.session_state.time_filter = val
-                        st.rerun()
-
-        # CHANGE: Apply sort and time filter to displayed jobs
         from datetime import datetime as _dt, timedelta as _td
         display_jobs = list(st.session_state.jobs)
-
-        # Time filter
-        if st.session_state.time_filter != "all":
-            days_map = {"1d": 1, "3d": 3, "7d": 7, "30d": 30}
-            cutoff = _dt.utcnow() - _td(days=days_map[st.session_state.time_filter])
-            filtered_by_date = []
-            for j in display_jobs:
-                pd_str = j.get("posted_date", "")
-                if pd_str:
-                    try:
-                        pd_dt = _dt.strptime(pd_str[:10], "%Y-%m-%d")
-                        if pd_dt >= cutoff:
-                            filtered_by_date.append(j)
-                    except ValueError:
-                        pass
-            if not filtered_by_date:
-                label_map = {"1d": "last 24 hours", "3d": "last 3 days", "7d": "last 7 days", "30d": "last 30 days"}
-                st.info(f"No jobs found in the {label_map[st.session_state.time_filter]} — try a wider range or use All. (Date info only available for live-refreshed jobs.)")
-                display_jobs = []
-            else:
-                display_jobs = filtered_by_date
-                st.caption(f"{len(display_jobs)} job{'s' if len(display_jobs) != 1 else ''} in {label_map[st.session_state.time_filter]}")
-
-        # Sort
-        if st.session_state.sort_order == "date":
-            display_jobs = sorted(display_jobs, key=lambda j: j.get("posted_date", "") or "", reverse=True)
 
         st.markdown(f"<p style='color:#64748b;font-size:0.9rem;margin-bottom:1rem'>Showing <strong>{len(display_jobs)}</strong> matches · Feedback re-ranks results in real time</p>", unsafe_allow_html=True)
 
@@ -895,9 +872,7 @@ elif page == "Job Matches":
             job_id = job["job_id"]
             is_accepted = job_id in st.session_state.accepted_job_ids
             is_rejected = job_id in st.session_state.rejected_job_ids
-            is_skipped  = job_id in st.session_state.skipped_job_ids
-            has_resume  = job_id in st.session_state.resume_job_ids
-            is_actioned = is_accepted or is_rejected or is_skipped
+            is_actioned = is_accepted or is_rejected
 
             # UI REDESIGN — card class based on action state
             score_pct = int(job["score"] * 100)
@@ -926,8 +901,6 @@ elif page == "Job Matches":
                 card_class = "jp-card-accepted"
             elif is_rejected:
                 card_class = "jp-card-rejected"
-            elif is_skipped:
-                card_class = "jp-card-skipped"
             else:
                 card_class = "jp-card"
 
@@ -935,8 +908,6 @@ elif page == "Job Matches":
                 status_html = '<span class="accepted-badge">✓ Accepted</span>'
             elif is_rejected:
                 status_html = '<span style="display:inline-block;background:#fee2e2;color:#991b1b;border:1px solid #fca5a5;border-radius:20px;padding:2px 12px;font-size:0.82rem;font-weight:600">✗ Rejected</span>'
-            elif is_skipped:
-                status_html = '<span style="display:inline-block;background:#f1f5f9;color:#64748b;border:1px solid #cbd5e1;border-radius:20px;padding:2px 12px;font-size:0.82rem;font-weight:600">⏭ Skipped</span>'
             else:
                 status_html = ""
 
@@ -970,8 +941,6 @@ elif page == "Job Matches":
                     border = "border-left:3px solid #639922;padding-left:10px;background:#fafff6;border-radius:0 6px 6px 0"
                 elif is_rejected:
                     border = "border-left:3px solid #dc2626;padding-left:10px;background:#fff8f8;border-radius:0 6px 6px 0"
-                elif is_skipped:
-                    border = "border-left:3px solid #94a3b8;padding-left:10px;background:#fafafa;border-radius:0 6px 6px 0"
                 else:
                     border = ""
                 st.markdown(f"""
@@ -995,7 +964,11 @@ elif page == "Job Matches":
                     st.markdown(_skill_chips(job["matched_skills"][:6]), unsafe_allow_html=True)
 
                 with st.expander("Why ranked here?"):
-                    st.write(job.get("explanation", "No explanation available."))
+                    bullets = job.get("explanation_bullets", []) or ["Matched based on overall profile similarity."]
+                    import re as _re
+                    def _bold(t): return _re.sub(r'\*\*(.+?)\*\*', r'<strong>\1</strong>', t)
+                    items = "".join(f'<li style="margin-bottom:6px">{_bold(b)}</li>' for b in bullets)
+                    st.markdown(f'<ul style="margin:4px 0 4px 0;padding-left:1.2rem;font-size:0.9rem;color:#1e293b">{items}</ul>', unsafe_allow_html=True)
                     if job.get("flag"):
                         st.warning(job["flag"])
 
@@ -1005,13 +978,38 @@ elif page == "Job Matches":
             with col_actions:
                 st.markdown("<div style='height:0.3rem'></div>", unsafe_allow_html=True)
 
-                if is_actioned:
+                pending_this = st.session_state.pending_reject_id == job_id
+
+                if is_actioned and not pending_this:
                     if is_accepted:
                         st.markdown("<p style='color:#3b6d11;font-size:0.82rem;font-weight:600;text-align:center;margin:0'>✓ Accepted</p>", unsafe_allow_html=True)
                     elif is_rejected:
                         st.markdown("<p style='color:#dc2626;font-size:0.82rem;font-weight:600;text-align:center;margin:0'>✗ Rejected</p>", unsafe_allow_html=True)
-                    elif is_skipped:
-                        st.markdown("<p style='color:#94a3b8;font-size:0.82rem;font-weight:600;text-align:center;margin:0'>⏭ Skipped</p>", unsafe_allow_html=True)
+                elif pending_this:
+                    st.markdown("<p style='color:#dc2626;font-size:0.75rem;font-weight:600;text-align:center;margin:0 0 4px 0'>Why rejected?</p>", unsafe_allow_html=True)
+                    r1, r2 = st.columns(2)
+                    with r1:
+                        if st.button("📍 Location", key=f"reason_loc_{i}", use_container_width=True):
+                            st.session_state.pending_reject_id = None
+                            st.session_state.pending_reject_job = None
+                            _send_feedback(job, "reject", "location")
+                        if st.button("🛠 Skills", key=f"reason_skill_{i}", use_container_width=True):
+                            st.session_state.pending_reject_id = None
+                            st.session_state.pending_reject_job = None
+                            _send_feedback(job, "reject", "skills")
+                    with r2:
+                        if st.button("💰 Salary", key=f"reason_sal_{i}", use_container_width=True):
+                            st.session_state.pending_reject_id = None
+                            st.session_state.pending_reject_job = None
+                            _send_feedback(job, "reject", "salary")
+                        if st.button("🎯 Role fit", key=f"reason_role_{i}", use_container_width=True):
+                            st.session_state.pending_reject_id = None
+                            st.session_state.pending_reject_job = None
+                            _send_feedback(job, "reject", "role_fit")
+                    if st.button("Skip →", key=f"reason_skip_{i}", use_container_width=True):
+                        st.session_state.pending_reject_id = None
+                        st.session_state.pending_reject_job = None
+                        _send_feedback(job, "reject", None)
                 else:
                     if st.button("✅ Accept", key=f"accept_{i}", use_container_width=True):
                         st.session_state.accepted_job_ids.add(job_id)
@@ -1023,30 +1021,10 @@ elif page == "Job Matches":
 
                     if st.button("❌ Reject", key=f"reject_{i}", use_container_width=True):
                         st.session_state.rejected_job_ids.add(job_id)
-                        _send_feedback(job, "reject")
+                        st.session_state.pending_reject_id = job_id
+                        st.session_state.pending_reject_job = dict(job)
+                        st.rerun()
 
-                    if st.button("⏭ Skip", key=f"skip_{i}", use_container_width=True):
-                        st.session_state.skipped_job_ids.add(job_id)
-                        _send_feedback(job, "skip")
-
-                # Resume button — always visible, label changes based on state
-                resume_label = "🔄 Regenerate" if has_resume else "📄 Resume"
-                if st.button(resume_label, key=f"resume_{i}", type="primary", use_container_width=True):
-                    with st.spinner("Generating tailored resume..."):
-                        pdf_bytes, resume_data, changes = _generate_resume_api(job)
-                        if pdf_bytes:
-                            st.session_state.resumes[job_id] = {
-                                "pdf_bytes": pdf_bytes,
-                                "resume_text": resume_data or {},
-                                "changes": changes,
-                                "job_title": job["title"],
-                                "company": job["company"],
-                                "timestamp": datetime.now().strftime("%b %d, %Y %H:%M"),
-                            }
-                            st.session_state.resume_job_ids.add(job_id)
-                            st.session_state.preview_resume_id = job_id
-                            st.success("Done! Go to My Resumes.")
-                            st.rerun()
 
             st.markdown("<hr>", unsafe_allow_html=True)
 
@@ -1103,11 +1081,13 @@ elif page == "Accepted Jobs":
                                 "timestamp": datetime.now().strftime("%b %d, %Y %H:%M"),
                             }
                             st.session_state.preview_resume_id = job_id
-                            st.success("Resume ready! Go to **My Resumes** to preview and download.")
+                            st.session_state.current_page = "Resume Preview"
+                            st.session_state._nav_pending = "Resume Preview"
+                            st.rerun()
 
             # Skills matched + explanation instead of truncated description
             matched = job.get("matched_skills", [])
-            explanation = job.get("explanation", "")
+            bullets = job.get("explanation_bullets", [])
             url = job.get("url", "")
             detail_parts = []
             if matched:
@@ -1116,8 +1096,14 @@ elif page == "Accepted Jobs":
                     for s in matched[:8]
                 )
                 detail_parts.append(f'<div style="margin:6px 0 4px 0">{chips}</div>')
-            if explanation:
-                detail_parts.append(f'<div style="font-size:0.83rem;color:#475569;margin-bottom:4px">{explanation}</div>')
+            if bullets:
+                import re as _re2
+                def _bold2(t): return _re2.sub(r'\*\*(.+?)\*\*', r'<strong>\1</strong>', t)
+                bullet_html = "".join(
+                    f'<li style="font-size:0.82rem;color:#475569;margin-bottom:2px">{_bold2(b)}</li>'
+                    for b in bullets
+                )
+                detail_parts.append(f'<ul style="margin:4px 0 6px 0;padding-left:1.1rem">{bullet_html}</ul>')
             if url:
                 detail_parts.append(f'<div style="margin-top:4px"><a href="{url}" target="_blank" style="font-size:0.83rem;color:#1d4ed8;font-weight:600">Apply →</a></div>')
             if detail_parts:
@@ -1156,7 +1142,9 @@ elif page == "My Resumes":
                     with btn1:
                         if st.button("👁 Preview", key=f"preview_{job_id}", use_container_width=True):
                             st.session_state.preview_resume_id = job_id
-                            st.info("Go to **Resume Preview**.")
+                            st.session_state.current_page = "Resume Preview"
+                            st.session_state._nav_pending = "Resume Preview"
+                            st.rerun()
                     with btn2:
                         st.download_button(
                             "⬇️ Download",

@@ -6,6 +6,7 @@ class FeedbackRequest(BaseModel):
     job: dict
     profile: UserProfile
     action: str  # "accept" | "reject" | "skip"
+    reject_reason: str | None = None  # "location" | "salary" | "skills" | "role_fit" | "industry" | "experience"
 
 
 class FeedbackResponse(BaseModel):

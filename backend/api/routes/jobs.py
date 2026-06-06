@@ -13,8 +13,8 @@ from api.schemas.jobs import SearchRequest, SearchResponse, JobResult, RefreshRe
 from matching.retrieval import retrieve_bge
 from matching.filters import apply_hard_filters
 from matching.scorer import rank_jobs
-from matching.explain import generate_explanation, generate_flag
-from learning.feedback_store import load_weights
+from matching.explain import generate_explanation, generate_explanation_bullets, generate_flag
+from learning.feedback_store import load_weights, derive_profile_id
 from pipeline.embed import embed_query, get_chroma_collection
 
 logger = logging.getLogger(__name__)
@@ -134,7 +134,7 @@ async def search_jobs(request: SearchRequest):
     model = get_model()
     query_embedding = embed_query(query_text, model)
 
-    weights = load_weights()
+    weights = load_weights(derive_profile_id(profile))
 
     # Step 1: ANN retrieval (top 200 candidates)
     candidates = retrieve_bge(query_embedding, n_results=200)
@@ -177,6 +177,7 @@ async def search_jobs(request: SearchRequest):
     results = []
     for job in ranked:
         explanation = generate_explanation(job, profile)
+        explanation_bullets = generate_explanation_bullets(job, profile)
         flag = generate_flag(job, profile)
         results.append(
             JobResult(
@@ -194,6 +195,7 @@ async def search_jobs(request: SearchRequest):
                 score_breakdown=job.get("score_breakdown", {}),
                 matched_skills=job.get("matched_skills", []),
                 explanation=explanation,
+                explanation_bullets=explanation_bullets,
                 flag=flag,
                 description=str(job.get("description", "") or ""),
                 posted_date=str(job.get("posted_date", "") or ""),

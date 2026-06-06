@@ -24,7 +24,7 @@ from matching.retrieval import retrieve_bge, retrieve_bm25, get_collection
 from matching.filters import apply_hard_filters
 from matching.scorer import rank_jobs
 from learning.qlearning import process_feedback
-from learning.feedback_store import save_weights, load_weights
+from learning.feedback_store import save_weights, load_weights, derive_profile_id
 
 # ── Embed model ──────────────────────────────────────────────────────────────
 print("Loading BGE model...")
@@ -206,53 +206,69 @@ print(f"  BGE avg improvement:  {((avg_bge - avg_bm25) / max(avg_bm25, 0.001) * 
 
 # ── Benchmark 2: Q-Learning improvement ─────────────────────────────────────
 print("\n" + "="*60)
-print("BENCHMARK 2: Q-Learning — Relevance Score vs Feedback Rounds")
+print("BENCHMARK 2: Q-Learning — Relevance Score vs Feedback Rounds (all 4 personas)")
 print("="*60)
 
-# Use the Career Pivoter persona for Q-Learning benchmark
-persona = PERSONAS[0]
-profile = persona["profile"]
-query_text = build_query(profile)
-query_embedding = model.encode(query_text, normalize_embeddings=True).tolist()
 
 def avg_relevance(jobs: list[dict], keywords: list[str], top_n: int = 10) -> float:
     """Fraction of top-N jobs that are relevant."""
     top = jobs[:top_n]
     return sum(1 for j in top if is_relevant(j, keywords)) / max(len(top), 1)
 
-# Round 0 — no feedback, default weights
-default_weights = {"w1_embedding": 0.35, "w2_skill": 0.30, "w3_salary": 0.15,
-                   "w4_location": 0.10, "w5_industry": 0.10}
 
-candidates = retrieve_bge(query_embedding, n_results=100)
-filtered = apply_hard_filters(candidates, profile)
-ranked_r0 = rank_jobs(filtered, profile, default_weights)
-rel_r0 = avg_relevance(ranked_r0, persona["relevant_keywords"])
-print(f"\n  Round 0  (no feedback):  relevance@10 = {rel_r0:.2%}")
+DEFAULT_QL_WEIGHTS = {
+    "w1_embedding": 0.35,
+    "w2_skill": 0.30,
+    "w3_salary": 0.15,
+    "w4_location": 0.10,
+    "w5_industry": 0.10,
+}
 
-ql_results = {}
-for round_num in [5, 10]:
-    # Reset weights to default for each benchmark run
-    save_weights(default_weights)
-    w = dict(default_weights)
+ql_results = {}  # {persona_name: {"r0": float, 5: float, 10: float}}
 
-    for step in range(round_num):
+for persona in PERSONAS:
+    profile = persona["profile"]
+    pid = derive_profile_id(profile)
+    query_text = build_query(profile)
+    query_embedding = model.encode(query_text, normalize_embeddings=True).tolist()
+
+    print(f"\n  Persona: {persona['name']}  (profile_id={pid})")
+
+    # Round 0 — no feedback, default weights
+    candidates = retrieve_bge(query_embedding, n_results=100)
+    filtered = apply_hard_filters(candidates, profile)
+    ranked_r0 = rank_jobs(filtered, profile, DEFAULT_QL_WEIGHTS)
+    rel_r0 = avg_relevance(ranked_r0, persona["relevant_keywords"])
+    print(f"    Round  0 (no feedback):  relevance@10 = {rel_r0:.2%}")
+
+    persona_results = {"r0": rel_r0}
+
+    for round_num in [5, 10]:
+        # Reset this persona's weights to default before each run
+        save_weights(DEFAULT_QL_WEIGHTS, pid)
+        w = dict(DEFAULT_QL_WEIGHTS)
+
+        for _ in range(round_num):
+            cands = retrieve_bge(query_embedding, n_results=100)
+            filt = apply_hard_filters(cands, profile)
+            ranked = rank_jobs(filt, profile, w)
+            for job in ranked[:5]:
+                action = "accept" if is_relevant(job, persona["relevant_keywords"]) else "reject"
+                w = process_feedback(job, profile, action)
+
         cands = retrieve_bge(query_embedding, n_results=100)
         filt = apply_hard_filters(cands, profile)
-        ranked = rank_jobs(filt, profile, w)
+        ranked_final = rank_jobs(filt, profile, w)
+        rel = avg_relevance(ranked_final, persona["relevant_keywords"])
+        persona_results[round_num] = rel
+        print(f"    Round {round_num:<2} ({round_num} feedback acts): relevance@10 = {rel:.2%}  "
+              f"weights={{{', '.join(f'{k}: {v:.3f}' for k, v in w.items())}}}")
 
-        # Simulate user: accept top relevant, reject top irrelevant
-        for job in ranked[:5]:
-            action = "accept" if is_relevant(job, persona["relevant_keywords"]) else "reject"
-            w = process_feedback(job, profile, action)
+    ql_results[persona["name"]] = persona_results
 
-    # Measure after N rounds
-    cands = retrieve_bge(query_embedding, n_results=100)
-    filt = apply_hard_filters(cands, profile)
-    ranked_final = rank_jobs(filt, profile, w)
-    rel = avg_relevance(ranked_final, persona["relevant_keywords"])
-    ql_results[round_num] = rel
-    print(f"  Round {round_num:<2} ({round_num} feedback acts): relevance@10 = {rel:.2%}   weights={{{', '.join(f'{k}: {v:.3f}' for k,v in w.items())}}}")
+# Legacy flat keys for backwards-compatible JSON output (Career Pivoter = PERSONAS[0])
+_cp = ql_results[PERSONAS[0]["name"]]
+rel_r0 = _cp["r0"]
 
 # ── Summary ──────────────────────────────────────────────────────────────────
 print("\n" + "="*60)
@@ -262,10 +278,9 @@ print(f"\nBGE vs BM25 NDCG@10:")
 for i, p in enumerate(PERSONAS):
     print(f"  {p['name']:<30} BGE={bge_scores[i]:.3f}  BM25={bm25_scores[i]:.3f}")
 print(f"  {'Average':<30} BGE={avg_bge:.3f}  BM25={avg_bm25:.3f}")
-print(f"\nQ-Learning relevance@10 (Career Pivoter persona):")
-print(f"  Round 0:  {rel_r0:.2%}")
-for r, v in ql_results.items():
-    print(f"  Round {r}: {v:.2%}")
+print(f"\nQ-Learning relevance@10 (per persona):")
+for pname, pr in ql_results.items():
+    print(f"  {pname:<35} R0={pr['r0']:.2%}  R5={pr.get(5, 0):.2%}  R10={pr.get(10, 0):.2%}")
 
 # Save results to JSON for brief.pdf
 results = {
@@ -276,8 +291,12 @@ results = {
     "avg_bge": avg_bge,
     "avg_bm25": avg_bm25,
     "qlearning_r0": rel_r0,
-    "qlearning_r5": ql_results.get(5),
-    "qlearning_r10": ql_results.get(10),
+    "qlearning_r5": _cp.get(5),
+    "qlearning_r10": _cp.get(10),
+    "qlearning_per_persona": {
+        pname: {"r0": pr["r0"], "r5": pr.get(5), "r10": pr.get(10)}
+        for pname, pr in ql_results.items()
+    },
 }
 with open("benchmark_results.json", "w") as f:
     json.dump(results, f, indent=2)

@@ -119,7 +119,7 @@ def test_process_feedback_bellman_updates_q(
     process_feedback(job, PROFILE, "accept")
     # Q-table entry should be saved
     mock_save_q.assert_called_once()
-    state_key, action, q_val = mock_save_q.call_args[0]
+    state_key, action, q_val, _pid = mock_save_q.call_args[0]
     assert q_val != 0.0  # Q-value updated from 0
 
 
@@ -145,3 +145,38 @@ def test_reject_decays_weight(
     })
     result = process_feedback(job, PROFILE, "reject")
     assert result["w2_skill"] < DEFAULT_WEIGHTS["w2_skill"]
+
+
+def test_profile_isolation(tmp_path, monkeypatch):
+    """Feedback from two different profiles must not pollute each other's weights."""
+    import learning.feedback_store as fs
+    monkeypatch.setattr(fs, "DB_PATH", tmp_path / "feedback_test.db")
+
+    from learning.qlearning import process_feedback
+    import learning.feedback_store as fs2
+
+    profile_a = {"name": "Aisha Okonkwo", "skills": ["Python"], "salary_min": 100000, "locations": ["remote"]}
+    profile_b = {"name": "Marcus Tan", "skills": ["Java"], "salary_min": 80000, "locations": ["austin"]}
+
+    # embedding_sim dominates → accept boosts embedding, reject decays it
+    job = make_job_with_breakdown(score_breakdown={
+        "embedding_sim": 0.95,
+        "skill_overlap": 0.2,
+        "salary_score": 0.3,
+        "location_score": 0.5,
+        "industry_score": 0.4,
+    })
+
+    w_a = process_feedback(job, profile_a, "accept")
+    w_b = process_feedback(job, profile_b, "reject")
+
+    assert w_a != w_b, "Profiles should have diverged after opposite feedback"
+
+    w_a_db = fs2.load_weights("aisha-okonkwo")
+    w_b_db = fs2.load_weights("marcus-tan")
+    assert w_a_db != w_b_db
+
+    # Unknown profile should fall back cleanly (not error)
+    w_unknown = fs2.load_weights("never-seen-profile")
+    assert isinstance(w_unknown, dict)
+    assert "w1_embedding" in w_unknown

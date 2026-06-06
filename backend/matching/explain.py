@@ -4,34 +4,27 @@ Used for the Explain feature (Core Capability — Signature Deliverable).
 """
 
 
-def generate_explanation(job: dict, profile: dict) -> str:
-    """
-    Build an explanation string from the job's score_breakdown.
-
-    Example output:
-    "Ranked here because: 85% skill match (Python, PyTorch, SQL). Remote role.
-     Salary $155K above your $140K target. Preferred industry (tech)."
-    """
+def _build_reasons(job: dict, profile: dict) -> list[str]:
     breakdown = job.get("score_breakdown", {})
-    matched_skills = job.get("matched_skills", [])
+    matched_skills = job.get("matched_skills", [])  # already properly cased from scorer
     reasons = []
 
     # Skill overlap
     skill_pct = int(breakdown.get("skill_overlap", 0) * 100)
     if matched_skills:
-        skills_str = ", ".join(matched_skills[:5])
-        reasons.append(f"{skill_pct}% skill match ({skills_str})")
+        skills_str = ", ".join(matched_skills[:6])
+        reasons.append(f"**{skill_pct}% skill match** — you have {skills_str}")
     elif skill_pct > 0:
-        reasons.append(f"{skill_pct}% skill overlap")
+        reasons.append(f"**{skill_pct}% skill overlap** with the job requirements")
 
-    # Location
+    # Location / remote
     location_sc = breakdown.get("location_score", 0)
     if job.get("remote"):
-        reasons.append("Remote role")
+        reasons.append("**Remote role** — matches your work preference")
     elif location_sc >= 1.0:
-        reasons.append(f"Preferred location ({job.get('location', '')})")
+        reasons.append(f"**Location match** — role is in {job.get('location', 'your preferred area')}")
     elif location_sc >= 0.5:
-        reasons.append("US-based role")
+        reasons.append("**US-based role** — within your target geography")
 
     # Salary
     salary_sc = breakdown.get("salary_score", 0)
@@ -39,33 +32,44 @@ def generate_explanation(job: dict, profile: dict) -> str:
     user_salary = float(profile.get("salary_min", 0))
     if job_salary > 0 and user_salary > 0:
         if salary_sc > 0:
-            reasons.append(f"Salary ${job_salary:,.0f} above your ${user_salary:,.0f} target")
+            reasons.append(
+                f"**Salary ${job_salary:,.0f}** meets your ${user_salary:,.0f} target"
+            )
         else:
-            reasons.append(f"Salary ${job_salary:,.0f} (below your ${user_salary:,.0f} target)")
+            reasons.append(
+                f"**Salary ${job_salary:,.0f}** is below your ${user_salary:,.0f} target"
+            )
 
-    # Industry
+    # Industry preference
     industry_sc = breakdown.get("industry_score", 0)
     if industry_sc >= 1.0 and job.get("industry"):
-        reasons.append(f"Preferred industry ({job['industry']})")
+        reasons.append(f"**Industry match** — {job['industry']} is in your preferred list")
 
-    # Semantic match
+    # Semantic similarity
     embedding_sim = breakdown.get("embedding_sim", 0)
     if embedding_sim >= 0.85:
-        reasons.append("Strong profile-to-job semantic match")
+        reasons.append("**Strong semantic match** — your profile closely aligns with this role")
     elif embedding_sim >= 0.70:
-        reasons.append("Good profile-to-job semantic match")
+        reasons.append("**Good semantic match** — your background aligns with this role")
 
+    return reasons
+
+
+def generate_explanation_bullets(job: dict, profile: dict) -> list[str]:
+    reasons = _build_reasons(job, profile)
+    if not reasons:
+        return ["Matched based on overall profile similarity."]
+    return reasons
+
+
+def generate_explanation(job: dict, profile: dict) -> str:
+    reasons = _build_reasons(job, profile)
     if not reasons:
         return "Matched based on overall profile similarity."
-
     return "Ranked here because: " + ". ".join(reasons) + "."
 
 
 def generate_flag(job: dict, profile: dict) -> str | None:
-    """
-    Return a warning flag if the job has any potential concern.
-    e.g. "Note: requires 5yr ML experience (you have 3yr)"
-    """
     flags = []
     job_exp = int(job.get("experience_years", 0) or 0)
     user_exp = int(profile.get("max_experience_years", 0))

@@ -16,6 +16,7 @@ import random
 from typing import Literal
 
 from learning.feedback_store import (
+    derive_profile_id,
     load_qtable,
     load_weights,
     save_feedback,
@@ -131,46 +132,55 @@ def process_feedback(
     job: dict,
     profile: dict,
     action: Literal["accept", "reject", "skip"],
+    reject_reason: str | None = None,
 ) -> dict:
     """
     Process user feedback for one job. Update Q-table and scorer weights.
+
+    reject_reason: explicit user-stated reason ("location", "salary", "skills", "industry",
+                   "experience"). When None on reject, inferred from the weakest signal.
 
     Returns updated weights dict.
     """
     reward_map = {"accept": 1.0, "reject": -1.0, "skip": 0.0}
     reward = reward_map[action]
 
+    profile_id = derive_profile_id(profile)
     state_key = discretize_state(job, profile)
-    qtable = load_qtable()
-    weights = load_weights()
+    qtable = load_qtable(profile_id)
+    weights = load_weights(profile_id)
 
-    # Choose weight-adjustment action based on reward signal
+    SIGNAL_TO_BOOST = {
+        "embedding_sim": "boost_embedding",
+        "skill_overlap": "boost_skill",
+        "salary_score": "boost_salary",
+        "location_score": "boost_location",
+        "industry_score": "boost_industry",
+        "experience_score": "boost_experience",
+    }
+    REASON_TO_BOOST = {
+        "location": "boost_location",
+        "salary": "boost_salary",
+        "skills": "boost_skill",
+        "industry": "boost_industry",
+        "experience": "boost_experience",
+        "role_fit": "boost_embedding",  # semantic similarity is the proxy for role fit
+    }
+
     if action == "accept":
-        # Boost the signal that was strongest for this accepted job
+        # Boost the strongest signal — it correctly predicted a good match
         breakdown = job.get("score_breakdown", {})
         best_signal = max(breakdown, key=breakdown.get) if breakdown else "embedding_sim"
-        signal_to_weight = {
-            "embedding_sim": "boost_embedding",
-            "skill_overlap": "boost_skill",
-            "salary_score": "boost_salary",
-            "location_score": "boost_location",
-            "industry_score": "boost_industry",
-            "experience_score": "boost_experience",
-        }
-        chosen_action = signal_to_weight.get(best_signal, "boost_embedding")
+        chosen_action = SIGNAL_TO_BOOST.get(best_signal, "boost_embedding")
     elif action == "reject":
-        # Decay the signal that was strongest (it led us astray)
-        breakdown = job.get("score_breakdown", {})
-        best_signal = max(breakdown, key=breakdown.get) if breakdown else "embedding_sim"
-        signal_to_weight = {
-            "embedding_sim": "decay_embedding",
-            "skill_overlap": "decay_skill",
-            "salary_score": "decay_salary",
-            "location_score": "decay_location",
-            "industry_score": "decay_industry",
-            "experience_score": "decay_experience",
-        }
-        chosen_action = signal_to_weight.get(best_signal, "decay_embedding")
+        if reject_reason and reject_reason in REASON_TO_BOOST:
+            # User told us exactly what was wrong — boost that dimension
+            chosen_action = REASON_TO_BOOST[reject_reason]
+        else:
+            # Infer: boost the weakest signal (most misaligned dimension)
+            breakdown = job.get("score_breakdown", {})
+            worst_signal = min(breakdown, key=breakdown.get) if breakdown else "location_score"
+            chosen_action = SIGNAL_TO_BOOST.get(worst_signal, "boost_location")
     else:
         chosen_action = "no_op"
 
@@ -184,11 +194,11 @@ def process_feedback(
     )
 
     # Persist Q-table entry
-    save_qtable_entry(state_key, chosen_action, new_q)
+    save_qtable_entry(state_key, chosen_action, new_q, profile_id)
 
     # Apply weight update
     new_weights = _apply_action(weights, chosen_action)
-    save_weights(new_weights)
+    save_weights(new_weights, profile_id)
 
     # Persist feedback record
     save_feedback(
@@ -196,6 +206,7 @@ def process_feedback(
         action=action,
         state_key=state_key,
         reward=reward,
+        profile_id=profile_id,
     )
 
     logger.info(

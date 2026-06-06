@@ -5,9 +5,23 @@ Weights are loaded from SQLite and updated by Q-Learning.
 Score = w1*embedding_sim + w2*skill_overlap + w3*salary_score + w4*location_score + w5*industry_score
 """
 import logging
+import re
 from typing import Optional
 
 logger = logging.getLogger(__name__)
+
+# Pre-compiled patterns: use negative lookbehind/lookahead on [a-z0-9] so that
+# short skills like "r", "go", "ml" don't match inside longer words ("work", "html").
+# re.escape handles special chars in skills like "c++", "node.js", "ci/cd".
+_SKILL_PATTERNS: dict[str, re.Pattern] = {}
+
+def _get_skill_pattern(skill: str) -> re.Pattern:
+    if skill not in _SKILL_PATTERNS:
+        _SKILL_PATTERNS[skill] = re.compile(
+            r'(?<![a-z0-9])' + re.escape(skill) + r'(?![a-z0-9])',
+            re.IGNORECASE,
+        )
+    return _SKILL_PATTERNS[skill]
 
 DEFAULT_WEIGHTS = {
     "w1_embedding": 0.33,
@@ -20,47 +34,75 @@ DEFAULT_WEIGHTS = {
 
 
 COMMON_TECH_SKILLS = {
-    "python","sql","r","java","scala","go","c++","c#","javascript","typescript",
-    "spark","pyspark","hadoop","kafka","airflow","dbt","flink",
-    "pytorch","tensorflow","keras","scikit-learn","sklearn","xgboost","lightgbm",
-    "pandas","numpy","scipy","matplotlib","seaborn","plotly",
-    "aws","gcp","azure","docker","kubernetes","terraform","ci/cd",
-    "tableau","power bi","looker","dax","excel","vba",
+    # Languages
+    "python","sql","r","java","scala","go","c++","c#","javascript","typescript","matlab","julia",
+    # Big data / streaming
+    "spark","pyspark","hadoop","kafka","airflow","dbt","flink","databricks","hive","presto","trino",
+    # ML frameworks
+    "pytorch","tensorflow","keras","scikit-learn","sklearn","xgboost","lightgbm","catboost","hugging face",
+    # Data manipulation
+    "pandas","numpy","scipy","matplotlib","seaborn","plotly","ggplot",
+    # Cloud
+    "aws","gcp","azure","docker","kubernetes","terraform","ci/cd","mlops","sagemaker","vertex ai","dataflow",
+    # BI / reporting
+    "tableau","power bi","looker","dax","excel","vba","google sheets","qlik","microstrategy",
+    # AI / ML concepts
     "nlp","llm","bert","gpt","transformers","computer vision","deep learning","machine learning","ml",
-    "fastapi","flask","django","react","node.js",
+    "reinforcement learning","generative ai","rag","fine-tuning","embeddings","feature engineering",
+    "model deployment","model serving","a/b testing","causal inference","bayesian","bayesian methods",
+    "statistics","statistical modeling","regression","classification","clustering","time series",
+    "experimentation","hypothesis testing","data science","predictive modeling","forecasting",
+    # Web / APIs
+    "fastapi","flask","django","react","node.js","rest api","graphql","grpc",
+    # Databases
     "mongodb","postgresql","mysql","redis","elasticsearch","bigquery","snowflake","redshift",
-    "git","linux","bash","rest api","graphql",
+    "oracle","sql server","sqlite","cassandra","dynamodb","cosmos db",
+    # Dev tools
+    "git","linux","bash","airflow","mlflow","dvc","weights & biases",
+    # Soft / business skills (from PREDEFINED_SKILLS)
+    "communication","leadership","project management","agile","product sense",
+    "data engineering","analytics","business intelligence","data analysis","data visualization",
+    "stakeholder management","cross-functional","strategic thinking",
 }
 
 def _extract_skills_from_text(text: str) -> set[str]:
-    """Extract known tech skills mentioned in job description text."""
-    text_lower = text.lower()
+    """Extract known tech skills from text using word-boundary matching.
+    Prevents short skills like 'r', 'go', 'ml' from matching inside longer words."""
     found = set()
     for skill in COMMON_TECH_SKILLS:
-        if skill in text_lower:
+        if _get_skill_pattern(skill).search(text):
             found.add(skill)
     return found
 
 
+def _build_job_skills(job_skills_str: str, job_description: str = "") -> set[str]:
+    """Union of structured skills field and description-extracted skills."""
+    job_skills = {s.lower().strip() for s in job_skills_str.split(",") if s.strip()} if job_skills_str else set()
+    # Always also scan description — structured field is often incomplete
+    if job_description:
+        job_skills |= _extract_skills_from_text(job_description)
+    return job_skills
+
+
 def _skill_overlap(user_skills: list[str], job_skills_str: str, job_description: str = "") -> float:
-    """Fraction of user's skills that appear in job skills or description."""
+    """Harmonic mean of precision and recall between user skills and job skills."""
     if not user_skills:
         return 0.5
     user_set = {s.lower().strip() for s in user_skills}
-
-    # Try structured skills field first
-    job_skills = {s.lower().strip() for s in job_skills_str.split(",") if s.strip()} if job_skills_str else set()
-
-    # Fall back to description extraction if skills field is sparse
-    if len(job_skills) < 2 and job_description:
-        job_skills = _extract_skills_from_text(job_description)
+    job_skills = _build_job_skills(job_skills_str, job_description)
 
     if not job_skills:
         return 0.5  # neutral when no skill data available
 
-    # Score: how many of the user's skills appear in the job
-    overlap = len(user_set & job_skills) / max(len(user_set), 1)
-    return min(overlap, 1.0)
+    matched = len(user_set & job_skills)
+    # Precision: how many user skills does the job want?
+    precision = matched / max(len(user_set), 1)
+    # Recall: how much of the job's skill set does the user cover?
+    recall = matched / max(len(job_skills), 1)
+    if precision + recall == 0:
+        return 0.0
+    # F1-style harmonic mean — balances both directions
+    return min((2 * precision * recall) / (precision + recall), 1.0)
 
 
 def _salary_score(job_salary_min: float, user_salary_min: float) -> float:
@@ -176,11 +218,11 @@ def score_jobs(
 def _get_matched_skills(user_skills: list[str], job_skills_str: str, job_description: str = "") -> list[str]:
     if not user_skills:
         return []
-    job_skills = {s.lower().strip() for s in job_skills_str.split(",") if s.strip()} if job_skills_str else set()
-    if len(job_skills) < 2 and job_description:
-        job_skills = _extract_skills_from_text(job_description)
-    user_set = {s.lower().strip() for s in user_skills}
-    return sorted(user_set & job_skills)
+    job_skills = _build_job_skills(job_skills_str, job_description)
+    # Build lookup to restore original display casing from the user's skill list
+    casing = {s.lower().strip(): s for s in user_skills}
+    matched_lower = {s.lower().strip() for s in user_skills} & job_skills
+    return sorted(casing.get(m, m.title()) for m in matched_lower)
 
 
 def apply_diversity_cap(

@@ -23,6 +23,7 @@ class JobResult(BaseModel):
     score_breakdown: dict
     matched_skills: list[str]
     explanation: str
+    explanation_bullets: list[str] = Field(default_factory=list)
     flag: Optional[str] = None
     description: str = ""
     posted_date: str = ""
