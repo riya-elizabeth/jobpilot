@@ -31,6 +31,8 @@ Years Experience: {years_experience}
 Education: {education}
 Work Experience (verbatim — use as ground truth, do NOT invent beyond this):
 {experience}
+Publications (verbatim — include as-is if non-empty):
+{publications}
 All Skills: {all_skills}
 Skills that match THIS job: {matched_skills}
 Professional Summary: {summary}
@@ -44,6 +46,7 @@ INSTRUCTIONS:
 - Lead with skills that match this specific job: {matched_skills}
 - If 'Work Experience' is non-empty, populate the experience array using ONLY those roles/companies/dates (rewrite bullets to target the job, but do not add companies or titles that aren't listed)
 - If 'Work Experience' is empty, leave the experience array empty — do NOT fabricate roles or companies
+- If 'Publications' is non-empty, include it verbatim in the publications field; otherwise omit (empty string)
 - Do NOT invent experience, certifications, or companies
 - Keep it concise — 1 page max
 - If candidate is a student/new grad, lead with education
@@ -61,7 +64,8 @@ Return ONLY valid JSON (no markdown):
       "bullets": ["bullet 1", "bullet 2", "bullet 3"]
     }}
   ],
-  "education": "Degree, Institution, Year"
+  "education": "Degree, Institution, Year",
+  "publications": "verbatim from candidate's publications list, or empty string"
 }}"""
 
 
@@ -73,6 +77,7 @@ def generate_resume_json(profile: dict, job: dict, matched_skills: list[str]) ->
         years_experience=profile.get("years_experience", 0),
         education=profile.get("education", ""),
         experience=profile.get("experience", ""),
+        publications=profile.get("publications", ""),
         all_skills=", ".join(profile.get("skills", [])),
         matched_skills=", ".join(matched_skills) if matched_skills else "General skills",
         summary=profile.get("summary", ""),
@@ -189,6 +194,16 @@ def render_resume_pdf(resume_data: dict) -> bytes:
         story.append(Paragraph("EDUCATION", section_style))
         story.append(HRFlowable(width="100%", thickness=0.5, color=colors.HexColor("#bfdbfe"), spaceAfter=3))
         story.append(Paragraph(resume_data["education"], body_style))
+
+    # Publications (optional)
+    if resume_data.get("publications"):
+        story.append(Paragraph("PUBLICATIONS", section_style))
+        story.append(HRFlowable(width="100%", thickness=0.5, color=colors.HexColor("#bfdbfe"), spaceAfter=3))
+        for line in resume_data["publications"].splitlines():
+            line = line.strip()
+            if line:
+                safe_line = line.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                story.append(Paragraph(f"• {safe_line}", bullet_style))
 
     doc.build(story)
     return buffer.getvalue()

@@ -8,6 +8,7 @@ class UserProfile(BaseModel):
     years_experience: int = 0
     education: str = ""
     experience: str = ""
+    publications: str = ""
     target_roles: list[str] = Field(default_factory=list)
     summary: str = ""
     # Search preferences

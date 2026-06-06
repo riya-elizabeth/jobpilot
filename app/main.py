@@ -707,6 +707,16 @@ if page == "Profile Setup":
         help="Free-form. If filled, this is used as ground truth for your tailored resume's experience section — the AI will not invent roles beyond what you write here.",
     )
 
+    st.markdown("<br>", unsafe_allow_html=True)
+    st.markdown('<p class="section-label">Publications</p>', unsafe_allow_html=True)
+    publications = st.text_area(
+        "Publications (optional)",
+        value=p.get("publications", ""),
+        placeholder="List papers, articles, patents, or research.\nE.g.\nSmith, J. et al. (2024). Scalable ML pipelines. NeurIPS.\nPatent US1234567: Distributed data processing system.",
+        height=130,
+        help="Each entry on its own line. If filled, a Publications section will appear in your generated resume.",
+    )
+
     st.markdown("<hr>", unsafe_allow_html=True)
     st.markdown('<p class="section-label">Job Preferences</p>', unsafe_allow_html=True)
     col3, col4 = st.columns(2)
@@ -776,6 +786,7 @@ if page == "Profile Setup":
             "years_experience": int(years_exp),
             "education": education,
             "experience": experience,
+            "publications": publications,
             "target_roles": roles,
             "salary_min": float(salary_min),
             "locations": locations,
