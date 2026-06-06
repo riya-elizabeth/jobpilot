@@ -127,7 +127,10 @@ PERSONAS = [
 def build_query(profile: dict) -> str:
     roles = " ".join(profile.get("target_roles", []))
     skills = " ".join(profile.get("skills", [])[:10])
-    return f"{roles}. Skills: {skills}"
+    base = f"{roles}. Skills: {skills}"
+    if profile.get("needs_visa"):
+        base += " Visa sponsorship available, H-1B sponsor, OPT/CPT friendly."
+    return base
 
 
 def is_relevant(job: dict, keywords: list[str]) -> bool:

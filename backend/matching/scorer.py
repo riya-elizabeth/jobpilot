@@ -198,6 +198,10 @@ def score_jobs(
             + w.get("w6_experience", 0.05) * experience_sc
         )
 
+        # Visa sponsorship boost: small bonus when the job explicitly mentions sponsoring
+        if profile.get("needs_visa") and job.get("visa_signal") == "positive":
+            total = min(1.0, total + 0.08)
+
         job = dict(job)
         job["score"] = round(total, 4)
         job["score_breakdown"] = {

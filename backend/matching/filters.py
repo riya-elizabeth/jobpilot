@@ -90,6 +90,35 @@ def _normalize_job_type(job_type: str) -> str:
     return job_type.lower().strip()
 
 
+_VISA_POSITIVE_RE = re.compile(
+    r"\b(h[-\s]?1[-\s]?b|visa sponsorship|will sponsor|sponsor(?:ship)? available|"
+    r"sponsor(?:s|ed)? (?:work )?visas?|opt[/ ]cpt|stem opt|sponsorship provided|"
+    r"sponsorship offered|we sponsor)\b",
+    re.IGNORECASE,
+)
+_VISA_NEGATIVE_RE = re.compile(
+    r"\b(no (?:visa )?sponsorship|not (?:able )?to sponsor|cannot sponsor|"
+    r"unable to sponsor|does? not sponsor|sponsorship (?:is )?not (?:available|offered|provided)|"
+    r"must be (?:a )?(?:us|u\.s\.) citizen|"
+    r"must be authorized to work in the (?:us|u\.s\.|united states)|"
+    r"us citizens? (?:only|or permanent residents?)|"
+    r"requires? (?:us|u\.s\.) (?:citizenship|work authorization)(?: without (?:visa )?sponsorship)?)\b",
+    re.IGNORECASE,
+)
+
+
+def classify_visa_signal(text: str) -> str:
+    """Return 'positive' | 'negative' | 'unknown' from job description text."""
+    if not text:
+        return "unknown"
+    # Check negative first — explicit "no sponsorship" overrides any incidental H-1B mention
+    if _VISA_NEGATIVE_RE.search(text):
+        return "negative"
+    if _VISA_POSITIVE_RE.search(text):
+        return "positive"
+    return "unknown"
+
+
 def apply_hard_filters(jobs: list[dict], profile: dict) -> list[dict]:
     """
     Filter jobs against user's hard constraints.
@@ -115,7 +144,7 @@ def apply_hard_filters(jobs: list[dict], profile: dict) -> list[dict]:
     ]
     exclude_senior = bool(profile.get("exclude_senior", False))
     exclude_junior = bool(profile.get("exclude_junior", False))
-    require_full_time = bool(profile.get("require_full_time", False)) or needs_visa
+    require_full_time = bool(profile.get("require_full_time", False))
 
     passed, filtered = [], []
 
@@ -214,9 +243,15 @@ def apply_hard_filters(jobs: list[dict], profile: dict) -> list[dict]:
         ):
             reasons.append(f"company size {company_size} < min {min_company_size}")
 
-        # 5. Visa sponsorship
-        if needs_visa and not sponsors_visa:
-            reasons.append("no visa sponsorship")
+        # 5. Visa sponsorship (tri-state: positive / unknown / negative)
+        if needs_visa:
+            visa_signal = classify_visa_signal(job.get("description", ""))
+            # Explicit metadata trumps description heuristic
+            if bool(job.get("sponsors_visa", False)):
+                visa_signal = "positive"
+            job["visa_signal"] = visa_signal
+            if visa_signal == "negative":
+                reasons.append("description states no sponsorship")
 
         # 6. Job-type exclusions (contract / temp / internship / volunteer / unpaid etc.)
         exclude_types = [

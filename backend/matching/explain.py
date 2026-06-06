@@ -76,7 +76,11 @@ def generate_flag(job: dict, profile: dict) -> str | None:
     if job_exp > user_exp:
         flags.append(f"requires {job_exp}yr experience (you have {user_exp}yr)")
 
-    if not job.get("sponsors_visa") and profile.get("needs_visa"):
-        flags.append("visa sponsorship not confirmed")
+    if profile.get("needs_visa"):
+        visa_signal = job.get("visa_signal", "unknown")
+        if visa_signal == "positive":
+            flags.append("sponsors visa (e.g. H-1B) — mentioned in description")
+        else:
+            flags.append("sponsorship not confirmed in description")
 
     return "Note: " + "; ".join(flags) + "." if flags else None

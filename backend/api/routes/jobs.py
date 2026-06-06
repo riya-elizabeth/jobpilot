@@ -97,7 +97,10 @@ def build_query_text(profile: dict) -> str:
     target = ", ".join(profile.get("target_roles", []))
     skills = ", ".join(profile.get("skills", []))
     locations = ", ".join(profile.get("locations", []))
-    return f"{target}. Skills: {skills}. Location: {locations}."
+    base = f"{target}. Skills: {skills}. Location: {locations}."
+    if profile.get("needs_visa"):
+        base += " Visa sponsorship available, H-1B sponsor, OPT/CPT friendly."
+    return base
 
 
 def _append_to_snapshot(new_df: pd.DataFrame) -> None:
@@ -149,8 +152,9 @@ async def search_jobs(request: SearchRequest):
 
     weights = load_weights(derive_profile_id(profile))
 
-    # Step 1: ANN retrieval (top 200 candidates)
-    candidates = retrieve_bge(query_embedding, n_results=200)
+    # Step 1: ANN retrieval — widen pool when visa sponsorship needed
+    n_candidates = 400 if profile.get("needs_visa") else 200
+    candidates = retrieve_bge(query_embedding, n_results=n_candidates)
     if not candidates:
         return SearchResponse(jobs=[], total_candidates=0, weights_used=weights)
 
