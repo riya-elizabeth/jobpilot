@@ -96,7 +96,13 @@ def generate_resume_json(profile: dict, job: dict, matched_skills: list[str]) ->
     end = content.rfind("}") + 1
     if start == -1 or end == 0:
         raise ValueError("No JSON object in Claude response for resume generation")
-    return json.loads(content[start:end])
+    data = json.loads(content[start:end])
+    # Normalise publications: Claude may return null, a list, or a string
+    pubs = data.get("publications") or ""
+    if isinstance(pubs, list):
+        pubs = "\n".join(str(p) for p in pubs)
+    data["publications"] = str(pubs)
+    return data
 
 
 def render_resume_pdf(resume_data: dict) -> bytes:
@@ -196,10 +202,14 @@ def render_resume_pdf(resume_data: dict) -> bytes:
         story.append(Paragraph(resume_data["education"], body_style))
 
     # Publications (optional)
-    if resume_data.get("publications"):
+    pubs_raw = resume_data.get("publications") or ""
+    if isinstance(pubs_raw, list):
+        pubs_raw = "\n".join(str(p) for p in pubs_raw)
+    pubs_raw = str(pubs_raw).strip()
+    if pubs_raw:
         story.append(Paragraph("PUBLICATIONS", section_style))
         story.append(HRFlowable(width="100%", thickness=0.5, color=colors.HexColor("#bfdbfe"), spaceAfter=3))
-        for line in resume_data["publications"].splitlines():
+        for line in pubs_raw.splitlines():
             line = line.strip()
             if line:
                 safe_line = line.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
@@ -255,7 +265,8 @@ Return ONLY valid JSON — no markdown, no explanation:
       "bullets": ["rewritten bullet emphasising JD relevance", "another bullet"]
     }}
   ],
-  "education": "VERBATIM education line from original"
+  "education": "VERBATIM education line from original",
+  "publications": "VERBATIM publications section from original, or empty string if none"
 }}"""
 
 
@@ -318,6 +329,11 @@ def generate_resume_from_original(
     if start == -1 or end == 0:
         raise ValueError("No JSON object in Claude response for resume rewrite")
     resume_data = json.loads(content[start:end])
+    # Normalise publications in case Claude returns null or a list
+    pubs = resume_data.get("publications") or ""
+    if isinstance(pubs, list):
+        pubs = "\n".join(str(p) for p in pubs)
+    resume_data["publications"] = str(pubs)
     changes = _compute_changes(resume_data, original_resume_text)
     pdf_bytes = render_resume_pdf(resume_data)
     return pdf_bytes, resume_data, changes
