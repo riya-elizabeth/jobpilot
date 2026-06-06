@@ -13,7 +13,11 @@ from api.schemas.jobs import SearchRequest, SearchResponse, JobResult, RefreshRe
 from matching.retrieval import retrieve_bge
 from matching.filters import apply_hard_filters
 from matching.scorer import rank_jobs
-from matching.explain import generate_explanation, generate_explanation_bullets, generate_flag
+from matching.explain import (
+    generate_explanation,
+    generate_explanation_bullets,
+    generate_flag,
+)
 from learning.feedback_store import load_weights, derive_profile_id
 from pipeline.embed import embed_query, get_chroma_collection
 
@@ -24,6 +28,13 @@ router = APIRouter()
 # Exported so scheduler.py can import the same list without duplication.
 REFRESH_QUERIES = [
     "machine learning engineer",
+    "data scientist",
+    "data analyst",
+    "business analyst",
+    "analytics engineer",
+    "ml operations engineerbusiness intelligence analyst",
+    "research scientist with visa sponsorship in USA",
+    "AI engineer",
     # "junior machine learning engineer",
     # "entry level data scientist",
     # "junior data analyst",
@@ -34,7 +45,9 @@ REFRESH_QUERIES = [
 ]
 
 
-def build_user_queries(target_roles: list[str], locations: list[str] | None = None) -> list[str]:
+def build_user_queries(
+    target_roles: list[str], locations: list[str] | None = None
+) -> list[str]:
     """Build JSearch query strings from the user's target roles and locations.
     Falls back to REFRESH_QUERIES when no roles are provided.
     When locations are given, produces role+location combos capped at 4 queries."""

@@ -27,6 +27,7 @@ Return ONLY valid JSON with exactly these fields (no markdown, no explanation):
   "skills": ["skill1", "skill2"],
   "years_experience": 0,
   "education": "highest degree and institution or empty string",
+  "experience": "full work history as multi-line string: each role on its own line with title, company, dates, and key bullets",
   "target_roles": ["role1", "role2"],
   "summary": "2-3 sentence professional summary"
 }}
@@ -34,6 +35,7 @@ Return ONLY valid JSON with exactly these fields (no markdown, no explanation):
 Rules:
 - skills: include ALL technical skills (languages, frameworks, tools, platforms, certifications)
 - years_experience: integer, total professional years (0 for students/recent grads)
+- experience: copy the candidate's work history section verbatim (or reconstruct from the text); preserve titles, companies, dates, and bullet points as a single string
 - target_roles: infer 2-3 likely target roles from background if not stated
 - Return valid JSON only — no markdown fences, no extra text
 
@@ -97,6 +99,7 @@ def parse_resume(pdf_bytes: bytes) -> dict:
         profile["skills"] = list(profile.get("skills") or [])
         profile["target_roles"] = list(profile.get("target_roles") or [])
         profile["years_experience"] = int(profile.get("years_experience") or 0)
+        profile["experience"] = str(profile.get("experience") or "")
         profile["raw_text"] = raw_text  # full text for resume tailoring
         logger.info(
             f"Parsed resume: {len(profile['skills'])} skills, {profile['years_experience']}yr exp"
@@ -116,6 +119,7 @@ def _empty_profile() -> dict:
         "skills": [],
         "years_experience": 0,
         "education": "",
+        "experience": "",
         "target_roles": [],
         "summary": "",
     }

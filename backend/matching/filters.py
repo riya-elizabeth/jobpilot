@@ -161,18 +161,21 @@ def apply_hard_filters(jobs: list[dict], profile: dict) -> list[dict]:
             reasons.append(f"salary ${job_salary_min:,.0f} < min ${salary_min:,.0f}")
 
         # 2. Location filter
-        # "any" / "anywhere" / blank → skip filter, all locations pass
+        # blank → skip filter (no preference set)
         # "remote" → only remote jobs
         # "remote" + cities → remote OR matching city
-        # "any" + cities → all pass ("any" overrides)
+        # "any" / "anywhere" → treated as USA (remote OR US-based)
         # cities only → only matching city jobs
-        _wants_any = (
-            not locations
-            or any(loc in {"any", "anywhere"} for loc in locations)
-        )
+        _wants_any = not locations
+        _effective_locations = list(locations)
+        if any(loc in {"any", "anywhere"} for loc in locations):
+            # "any" means USA: replace with usa sentinel so the US check below fires
+            _effective_locations = [
+                loc for loc in locations if loc not in {"any", "anywhere"}
+            ] + ["usa"]
         if not _wants_any:
-            _wants_remote = "remote" in locations
-            _specific_locs = [loc for loc in locations if loc not in {"remote", "any", "anywhere", ""}]
+            _wants_remote = "remote" in _effective_locations
+            _specific_locs = [loc for loc in _effective_locations if loc not in {"remote", "any", "anywhere", ""}]
             loc_lower = job_location.lower()
 
             us_states = {
@@ -197,7 +200,7 @@ def apply_hard_filters(jobs: list[dict], profile: dict) -> list[dict]:
                     or any(loc in loc_lower for loc in _specific_locs)
                 )
             if not location_ok:
-                reasons.append(f"location '{job_location}' not in {locations}")
+                reasons.append(f"location '{job_location}' not in {_effective_locations}")
 
         # 3. Experience required vs user's stated cap (0 = no cap)
         if max_exp > 0 and job_exp_required > max_exp:

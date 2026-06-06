@@ -29,6 +29,8 @@ Name: {name}
 Current Title: {current_title}
 Years Experience: {years_experience}
 Education: {education}
+Work Experience (verbatim — use as ground truth, do NOT invent beyond this):
+{experience}
 All Skills: {all_skills}
 Skills that match THIS job: {matched_skills}
 Professional Summary: {summary}
@@ -40,7 +42,8 @@ Description (first 500 chars): {job_description}
 
 INSTRUCTIONS:
 - Lead with skills that match this specific job: {matched_skills}
-- Rewrite experience bullets to emphasize relevance to this role
+- If 'Work Experience' is non-empty, populate the experience array using ONLY those roles/companies/dates (rewrite bullets to target the job, but do not add companies or titles that aren't listed)
+- If 'Work Experience' is empty, leave the experience array empty — do NOT fabricate roles or companies
 - Do NOT invent experience, certifications, or companies
 - Keep it concise — 1 page max
 - If candidate is a student/new grad, lead with education
@@ -69,6 +72,7 @@ def generate_resume_json(profile: dict, job: dict, matched_skills: list[str]) ->
         current_title=profile.get("current_title", ""),
         years_experience=profile.get("years_experience", 0),
         education=profile.get("education", ""),
+        experience=profile.get("experience", ""),
         all_skills=", ".join(profile.get("skills", [])),
         matched_skills=", ".join(matched_skills) if matched_skills else "General skills",
         summary=profile.get("summary", ""),

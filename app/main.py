@@ -697,13 +697,23 @@ if page == "Profile Setup":
         else:
             st.caption("No skills selected yet.")
 
+    st.markdown("<br>", unsafe_allow_html=True)
+    st.markdown('<p class="section-label">Experience</p>', unsafe_allow_html=True)
+    experience = st.text_area(
+        "Experience (optional)",
+        value=p.get("experience", ""),
+        placeholder="Describe your roles, companies, dates, and key accomplishments.\nE.g.\nData Analyst, Acme Corp (2022–2024)\n- Built dashboards used by 200+ stakeholders\n- Reduced report turnaround by 40%",
+        height=180,
+        help="Free-form. If filled, this is used as ground truth for your tailored resume's experience section — the AI will not invent roles beyond what you write here.",
+    )
+
     st.markdown("<hr>", unsafe_allow_html=True)
     st.markdown('<p class="section-label">Job Preferences</p>', unsafe_allow_html=True)
     col3, col4 = st.columns(2)
     with col3:
         salary_min = st.number_input("Minimum Salary (USD)", min_value=0, max_value=500000, value=int(p.get("salary_min", 80000)), step=5000)
         st.markdown("Preferred Locations <span style='color:#ef4444'>\\*</span>", unsafe_allow_html=True)
-        st.caption("Remote is the default. Add cities like Seattle, New York to also see on-site roles there.")
+        st.caption("Defaults to Remote. Add cities like Seattle, New York to also see on-site roles. Type 'Any' to match all US-based and remote jobs.")
         loc_default = ", ".join(p.get("locations", [])) if p.get("locations") else "Remote"
         locations_raw = st.text_input("Preferred Locations", value=loc_default, placeholder="Remote, Seattle, New York...", label_visibility="collapsed")
         preferred_industries = st.text_input("Preferred Industries", value=", ".join(p.get("preferred_industries", [])), placeholder="tech, healthcare, finance...")
@@ -765,6 +775,7 @@ if page == "Profile Setup":
             "skills": st.session_state.selected_skills,
             "years_experience": int(years_exp),
             "education": education,
+            "experience": experience,
             "target_roles": roles,
             "salary_min": float(salary_min),
             "locations": locations,
