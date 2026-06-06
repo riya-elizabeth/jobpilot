@@ -25,6 +25,7 @@ async def generate_resume(request: ResumeRequest):
                 original_resume_text=request.original_resume_text,
                 job=request.job,
                 matched_skills=request.matched_skills,
+                profile_publications=request.profile.publications,
             )
         else:
             resume_data = generate_resume_json(

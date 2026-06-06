@@ -326,6 +326,15 @@ def _resume_preview_html(resume_data: dict, changes: dict = {}) -> str:
         html += '<div class="resume-section">EDUCATION</div>'
         html += f'<div class="resume-body">{resume_data["education"]}</div>'
 
+    pubs = resume_data.get("publications") or ""
+    if isinstance(pubs, list):
+        pubs = "\n".join(str(p) for p in pubs)
+    if str(pubs).strip():
+        html += '<div class="resume-section">PUBLICATIONS</div>'
+        for line in str(pubs).splitlines():
+            if line.strip():
+                html += f'<div class="resume-bullet">• {line.strip()}</div>'
+
     # Count changed items for the badge
     n_changed = int(summary_changed) + sum(
         sum(1 for f in row if f) for row in exp_changes
@@ -350,10 +359,11 @@ def _text_to_resume(text: str, original: dict) -> dict:
     education_lines = []
     summary_lines = []
     skills_line = ""
+    publications_lines = []
 
     for line in lines:
         stripped = line.strip()
-        if stripped in ("PROFESSIONAL SUMMARY", "SKILLS", "EXPERIENCE", "EDUCATION"):
+        if stripped in ("PROFESSIONAL SUMMARY", "SKILLS", "EXPERIENCE", "EDUCATION", "PUBLICATIONS"):
             if section == "EXPERIENCE" and current_exp:
                 experience.append(current_exp)
                 current_exp = None
@@ -381,6 +391,9 @@ def _text_to_resume(text: str, original: dict) -> dict:
         elif section == "EDUCATION":
             if stripped:
                 education_lines.append(stripped)
+        elif section == "PUBLICATIONS":
+            if stripped:
+                publications_lines.append(stripped.lstrip("• ").strip())
 
     if section == "EXPERIENCE" and current_exp:
         experience.append(current_exp)
@@ -393,6 +406,8 @@ def _text_to_resume(text: str, original: dict) -> dict:
         result["experience"] = experience
     if education_lines:
         result["education"] = "\n".join(education_lines)
+    if publications_lines:
+        result["publications"] = "\n".join(publications_lines)
     return result
 
 
@@ -419,6 +434,13 @@ def _resume_to_text(resume_data: dict) -> str:
     if resume_data.get("education"):
         lines.append("EDUCATION")
         lines.append(resume_data["education"])
+        lines.append("")
+    pubs = resume_data.get("publications") or ""
+    if isinstance(pubs, list):
+        pubs = "\n".join(str(p) for p in pubs)
+    if str(pubs).strip():
+        lines.append("PUBLICATIONS")
+        lines.append(str(pubs).strip())
     return "\n".join(lines)
 
 

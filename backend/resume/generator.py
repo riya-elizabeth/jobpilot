@@ -304,6 +304,7 @@ def generate_resume_from_original(
     original_resume_text: str,
     job: dict,
     matched_skills: list[str],
+    profile_publications: str = "",
 ) -> tuple[bytes, dict, dict]:
     """
     Rewrite the candidate's original resume tailored to a specific job.
@@ -333,7 +334,11 @@ def generate_resume_from_original(
     pubs = resume_data.get("publications") or ""
     if isinstance(pubs, list):
         pubs = "\n".join(str(p) for p in pubs)
-    resume_data["publications"] = str(pubs)
+    pubs = str(pubs).strip()
+    # Prefer manually-entered profile publications over what Claude extracted
+    if profile_publications and profile_publications.strip():
+        pubs = profile_publications.strip()
+    resume_data["publications"] = pubs
     changes = _compute_changes(resume_data, original_resume_text)
     pdf_bytes = render_resume_pdf(resume_data)
     return pdf_bytes, resume_data, changes
