@@ -261,7 +261,7 @@ story.append(Spacer(1, 5))
 # Embedding
 story.append(Paragraph("<b>Embedding &amp; Retrieval</b>", h2_style))
 story.append(kv_table([
-    ("Embed format", '"[title]. Skills: [skills]. [description[:300]]" — concentrates retrieval signal'),
+    ("Embed format", '"[title]. Skills: [skills]. [full description]" — no truncation; sentence_transformers clips at BGE-small\'s 512-token limit'),
     ("Model",        "BAAI/bge-small-en-v1.5 · 384-dim · cosine similarity · pre-baked into Docker image"),
     ("Retrieval",    "ChromaDB ANN (HNSW) → top 200 candidates per query; metadata filters applied server-side"),
 ]))
@@ -271,8 +271,8 @@ story.append(Spacer(1, 5))
 story.append(Paragraph("<b>Weighted Linear Scorer</b>", h2_style))
 formula = (
     "<font name='Courier' size='8'>"
-    "score = 0.35×embedding_sim + 0.30×skill_overlap + 0.15×salary_score "
-    "+ 0.10×location_score + 0.10×industry_score"
+    "score = 0.33×embedding_sim + 0.28×skill_overlap + 0.14×salary_score "
+    "+ 0.10×location_score + 0.10×industry_score + 0.05×experience_score"
     "</font>"
 )
 story.append(Paragraph(formula, body_style))
@@ -280,11 +280,12 @@ story.append(Spacer(1, 3))
 
 score_rows = [
     ["Component", "How computed", "Default weight"],
-    ["embedding_sim",   "ChromaDB cosine similarity (1 − distance)",                    "0.35"],
-    ["skill_overlap",   "Fraction of user skills in job (structured field → description fallback)", "0.30"],
-    ["salary_score",    "Excess above user minimum; saturates at +50%; 0.5 if unknown", "0.15"],
-    ["location_score",  "1.0 remote/preferred · 0.5 any US · 0.3 other",               "0.10"],
-    ["industry_score",  "1.0 preferred · 0.5 neutral · 0.0 excluded",                  "0.10"],
+    ["embedding_sim",    "ChromaDB cosine similarity (1 − distance)",                                     "0.33"],
+    ["skill_overlap",    "F1 harmonic mean of precision & recall; unions structured skills field + full description scan (word-boundary regex)", "0.28"],
+    ["salary_score",     "Excess above user minimum; saturates at +50%; 0.5 if unknown",                  "0.14"],
+    ["location_score",   "1.0 remote/preferred · 0.5 any US · 0.3 other",                                "0.10"],
+    ["industry_score",   "1.0 preferred · 0.5 neutral · 0.0 excluded",                                   "0.10"],
+    ["experience_score", "1.0 if gap ≤1yr · 0.75 gap 2yr · 0.5 gap 3yr · 0.25 gap 4+yr; 0.5 if unknown","0.05"],
 ]
 score_t = Table(score_rows, colWidths=[1.4*inch, 4.0*inch, 1.0*inch])
 score_t.setStyle(TableStyle([
@@ -401,7 +402,7 @@ story.append(Spacer(1, 8))
 # ── Technique 2: Q-Learning ──
 story.append(Paragraph("Technique 2 — Q-Learning Adaptive Weights  (Lecture 8)", h2_style))
 story.append(Paragraph(
-    "The scorer's 5 weights (w1–w5) are updated via Bellman equation after each accept/reject/skip. "
+    "The scorer's 5 weights (w1–w5) are updated via Bellman equation after each accept/reject. "
     "Accept → boost the weight that drove that match; reject → decay it. "
     "Below shows weight evolution for the Career Pivoter persona as the user "
     "consistently accepts remote roles.",

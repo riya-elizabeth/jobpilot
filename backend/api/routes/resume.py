@@ -44,6 +44,18 @@ async def generate_resume(request: ResumeRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@router.post("/rebuild-resume-pdf")
+async def rebuild_resume_pdf(resume_data: dict):
+    """Regenerate PDF from an edited resume_data dict. Used by the frontend edit flow."""
+    try:
+        from resume.generator import render_resume_pdf
+        pdf_bytes = render_resume_pdf(resume_data)
+        return {"pdf_b64": base64.b64encode(pdf_bytes).decode("utf-8")}
+    except Exception as e:
+        logger.error(f"PDF rebuild failed: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @parse_router.post("/parse-resume")
 async def parse_resume_endpoint(file: UploadFile = File(...)):
     from resume.parser import parse_resume

@@ -161,80 +161,43 @@ def apply_hard_filters(jobs: list[dict], profile: dict) -> list[dict]:
             reasons.append(f"salary ${job_salary_min:,.0f} < min ${salary_min:,.0f}")
 
         # 2. Location filter
-        if locations:
-            us_states = {
-                "al",
-                "ak",
-                "az",
-                "ar",
-                "ca",
-                "co",
-                "ct",
-                "de",
-                "fl",
-                "ga",
-                "hi",
-                "id",
-                "il",
-                "in",
-                "ia",
-                "ks",
-                "ky",
-                "la",
-                "me",
-                "md",
-                "ma",
-                "mi",
-                "mn",
-                "ms",
-                "mo",
-                "mt",
-                "ne",
-                "nv",
-                "nh",
-                "nj",
-                "nm",
-                "ny",
-                "nc",
-                "nd",
-                "oh",
-                "ok",
-                "or",
-                "pa",
-                "ri",
-                "sc",
-                "sd",
-                "tn",
-                "tx",
-                "ut",
-                "vt",
-                "va",
-                "wa",
-                "wv",
-                "wi",
-                "wy",
-                "dc",
-            }
+        # "any" / "anywhere" / blank → skip filter, all locations pass
+        # "remote" → only remote jobs
+        # "remote" + cities → remote OR matching city
+        # "any" + cities → all pass ("any" overrides)
+        # cities only → only matching city jobs
+        _wants_any = (
+            not locations
+            or any(loc in {"any", "anywhere"} for loc in locations)
+        )
+        if not _wants_any:
+            _wants_remote = "remote" in locations
+            _specific_locs = [loc for loc in locations if loc not in {"remote", "any", "anywhere", ""}]
             loc_lower = job_location.lower()
+
+            us_states = {
+                "al","ak","az","ar","ca","co","ct","de","fl","ga","hi","id","il","in",
+                "ia","ks","ky","la","me","md","ma","mi","mn","ms","mo","mt","ne","nv",
+                "nh","nj","nm","ny","nc","nd","oh","ok","or","pa","ri","sc","sd","tn",
+                "tx","ut","vt","va","wa","wv","wi","wy","dc",
+            }
             is_us = (
                 "united states" in loc_lower
                 or "usa" in loc_lower
                 or loc_lower.endswith(", us")
                 or any(f", {s}" in loc_lower for s in us_states)
             )
-            wants_us_only = any(
-                loc in {"usa", "us", "united states"} for loc in locations
-            )
-            if wants_us_only and not is_remote and not is_us:
-                reasons.append(f"non-US location '{job_location}'")
-            elif not wants_us_only:
-                wants_remote = "remote" in locations
-                specific_locs = [loc for loc in locations if loc != "remote"]
-                location_ok = (wants_remote and is_remote) or any(
-                    loc in loc_lower for loc in specific_locs
+            wants_us_only = any(loc in {"usa", "us", "united states"} for loc in _specific_locs)
+
+            if wants_us_only:
+                location_ok = is_remote or is_us
+            else:
+                location_ok = (
+                    (_wants_remote and is_remote)
+                    or any(loc in loc_lower for loc in _specific_locs)
                 )
-                if not location_ok:
-                    reasons.append(f"location '{job_location}' not in {locations}")
+            if not location_ok:
+                reasons.append(f"location '{job_location}' not in {locations}")
 
         # 3. Experience required vs user's stated cap (0 = no cap)
         if max_exp > 0 and job_exp_required > max_exp:

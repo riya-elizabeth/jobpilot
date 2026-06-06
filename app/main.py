@@ -338,6 +338,64 @@ def _resume_preview_html(resume_data: dict, changes: dict = {}) -> str:
     return html
 
 
+def _text_to_resume(text: str, original: dict) -> dict:
+    """Parse edited plain text back into a resume_data dict.
+    Preserves any keys not covered by the text (e.g. contact_header stays intact)."""
+    import re
+    result = dict(original)
+    lines = text.splitlines()
+    section = None
+    current_exp = None
+    experience = []
+    education_lines = []
+    summary_lines = []
+    skills_line = ""
+
+    for line in lines:
+        stripped = line.strip()
+        if stripped in ("PROFESSIONAL SUMMARY", "SKILLS", "EXPERIENCE", "EDUCATION"):
+            if section == "EXPERIENCE" and current_exp:
+                experience.append(current_exp)
+                current_exp = None
+            section = stripped
+            continue
+
+        if section == "PROFESSIONAL SUMMARY":
+            if stripped:
+                summary_lines.append(stripped)
+        elif section == "SKILLS":
+            if stripped:
+                skills_line = stripped
+        elif section == "EXPERIENCE":
+            if not stripped:
+                continue
+            # Detect role header: "Title — Company (dates)"
+            m = re.match(r'^(.+?)\s*[—–-]\s*(.+?)\s*\((.+?)\)$', stripped)
+            if m:
+                if current_exp:
+                    experience.append(current_exp)
+                current_exp = {"title": m.group(1).strip(), "company": m.group(2).strip(),
+                               "dates": m.group(3).strip(), "bullets": []}
+            elif stripped.startswith("•") and current_exp is not None:
+                current_exp["bullets"].append(stripped.lstrip("• ").strip())
+        elif section == "EDUCATION":
+            if stripped:
+                education_lines.append(stripped)
+
+    if section == "EXPERIENCE" and current_exp:
+        experience.append(current_exp)
+
+    if summary_lines:
+        result["summary"] = " ".join(summary_lines)
+    if skills_line:
+        result["skills"] = [s.strip() for s in skills_line.split(",") if s.strip()]
+    if experience:
+        result["experience"] = experience
+    if education_lines:
+        result["education"] = "\n".join(education_lines)
+    return result
+
+
 def _resume_to_text(resume_data: dict) -> str:
     """Convert resume dict to plain editable text."""
     lines = []
@@ -1220,16 +1278,43 @@ elif page == "Resume Preview":
                     use_container_width=True,
                 )
             with col_edit:
-                st.markdown('<p class="section-label">Plain text (read-only reference)</p>', unsafe_allow_html=True)
-                plain_text = _resume_to_text(resume_data)
-                st.text_area(
+                st.markdown('<p class="section-label">Edit resume text</p>', unsafe_allow_html=True)
+                edit_key = f"resume_edit_{selected_id}"
+                if edit_key not in st.session_state:
+                    st.session_state[edit_key] = _resume_to_text(resume_data)
+                edited_text = st.text_area(
                     "Resume plain text",
-                    value=plain_text,
-                    height=620,
+                    height=580,
                     label_visibility="collapsed",
-                    disabled=True,
+                    key=edit_key,
                 )
-                st.caption(f"{len(plain_text)} chars · Use this to copy sections. Download the PDF above for the formatted version.")
+                col_apply, col_reset = st.columns(2)
+                with col_apply:
+                    if st.button("✅ Apply edits & refresh PDF", use_container_width=True, type="primary"):
+                        with st.spinner("Rebuilding PDF…"):
+                            updated_data = _text_to_resume(edited_text, resume_data)
+                            try:
+                                resp = httpx.post(
+                                    f"{API_BASE}/rebuild-resume-pdf",
+                                    json=updated_data,
+                                    timeout=30,
+                                )
+                                if resp.status_code == 200:
+                                    import base64 as _b64
+                                    new_pdf = _b64.b64decode(resp.json()["pdf_b64"])
+                                    st.session_state.resumes[selected_id]["pdf_bytes"] = new_pdf
+                                    st.session_state.resumes[selected_id]["resume_text"] = updated_data
+                                    st.success("PDF updated — download the new version above.")
+                                    st.rerun()
+                                else:
+                                    st.error(f"Rebuild failed: {resp.text}")
+                            except Exception as _e:
+                                st.error(f"Could not reach API: {_e}")
+                with col_reset:
+                    if st.button("↺ Reset to original", use_container_width=True):
+                        st.session_state[edit_key] = _resume_to_text(resume_data)
+                        st.rerun()
+                st.caption("Edit any section above, then click Apply to regenerate the PDF.")
         else:
             col_dl, _ = st.columns([1, 3])
             with col_dl:
