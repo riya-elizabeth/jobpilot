@@ -5,10 +5,10 @@ BAX-423 Big Data Final Project · UC Davis GSM · Spring 2026
 ## What it does
 
 1. **Ingests** jobs from a Kaggle dataset (50k rows) + JSearch API (live or fixture)
-2. **Deduplicates** with a Bloom Filter (Lecture 2)
+2. **Deduplicates** with a Bloom Filter 
 3. **Embeds** job text with BGE-small-en-v1.5 and stores in ChromaDB
 4. **Retrieves** top-200 candidates via ANN vector search, then applies hard filters (salary, location, visa, seniority, industry)
-5. **Ranks** with a weighted linear scorer; weights adapt via Q-Learning (Lecture 8) from user feedback
+5. **Ranks** with a weighted linear scorer; weights adapt via Q-Learning from user feedback
 6. **Generates** a tailored resume PDF via Claude API + reportlab
 7. **Analytics** dashboard: top skills, salary distribution, jobs by location
 
