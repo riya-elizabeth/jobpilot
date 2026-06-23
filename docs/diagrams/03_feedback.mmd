@@ -1,0 +1,52 @@
+sequenceDiagram
+    actor User
+    participant FE as Streamlit Frontend
+    participant API as FastAPI
+    participant QL as Q-Learning (qlearning.py)
+    participant SQLite as SQLite (qtable + weights + feedback)
+
+    User->>FE: Click Accept / Reject / Skip
+    FE->>API: POST /api/feedback {job, profile, action}
+
+    API->>QL: process_feedback(job, profile, action)
+
+    QL->>QL: map action to reward<br/>accept=+1.0, reject=-1.0, skip=0.0
+
+    QL->>QL: discretize_state(job)<br/>→ "skill_bucket|salary_bucket|location|emb_bucket"<br/>e.g. "high|exceeds|yes|med"
+
+    QL->>SQLite: load_qtable() — full Q-table as dict
+    SQLite-->>QL: {(state_key, action): q_value, ...}
+
+    QL->>SQLite: load_weights()
+    SQLite-->>QL: current scorer weights
+
+    alt action == accept
+        QL->>QL: find highest signal in score_breakdown<br/>(embedding, skill, salary, location, industry, experience)<br/>→ chosen_action = boost_that_signal
+    else action == reject
+        QL->>QL: find highest signal in score_breakdown<br/>→ chosen_action = decay_that_signal
+    else action == skip
+        QL->>QL: chosen_action = no_op
+    end
+
+    QL->>QL: Bellman update<br/>Q(s,a) = Q(s,a) + 0.1 * [r + 0.9 * max Q(s',a') - Q(s,a)]
+
+    QL->>SQLite: save_qtable_entry(state_key, chosen_action, new_q)<br/>(upsert on PRIMARY KEY)
+
+    QL->>QL: _apply_action(weights, chosen_action)<br/>nudge +/-0.02, clamp [0.05, 0.60]<br/>re-normalize all 6 weights to sum=1<br/>(growing one weight shrinks the others proportionally)
+
+    QL->>SQLite: save_weights(new_weights)<br/>(upsert at id=1)
+
+    QL->>SQLite: save_feedback(job_id, action, state_key, reward)<br/>(append row)
+
+    QL-->>API: new_weights dict
+    API->>SQLite: get_feedback_count()
+    SQLite-->>API: total feedback rows
+    API-->>FE: {updated_weights, feedback_count}
+
+    FE->>FE: session_state.weights = updated_weights
+    FE->>FE: session_state.feedback_count = feedback_count
+    FE->>API: POST /api/search (re-rank with new weights)
+    API-->>FE: refreshed job list
+    FE->>FE: session_state.jobs = new jobs
+    FE->>FE: st.rerun()
+    FE->>User: Job Matches page re-renders with new order<br/>(scores recomputed with updated w6_experience —<br/>experience-matched jobs rise, mismatched jobs fall)<br/>Accepted Jobs / Resume / Analytics unaffected

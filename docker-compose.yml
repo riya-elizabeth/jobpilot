@@ -5,9 +5,11 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     ports:
-      - "8000:8000"
+      - "8080:8080"
     env_file:
       - .env
+    environment:
+      - PORT=8080
     volumes:
       - ./backend/data:/app/data
       - ./backend/chroma_db:/app/chroma_db
@@ -21,6 +23,6 @@ services:
     env_file:
       - .env
     environment:
-      - API_BASE=http://backend:8000/api
+      - API_BASE=http://backend:8080/api
     depends_on:
       - backend

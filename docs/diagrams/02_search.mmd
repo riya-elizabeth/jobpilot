@@ -1,0 +1,40 @@
+sequenceDiagram
+    actor User
+    participant FE as Streamlit Frontend
+    participant API as FastAPI
+    participant BGE as BGE Embedder
+    participant Chroma as ChromaDB
+    participant SQLite as SQLite (weights table)
+    participant Parquet as Parquet Snapshot
+
+    User->>FE: Click "Find My Best Matches →"
+    FE->>FE: Validate required fields (name, skills, roles, locations)
+    FE->>API: POST /api/search {profile, top_n: 20}
+
+    API->>API: build_query_text(profile)<br/>"roles. Skills: skills. Location: locs."
+    API->>BGE: embed_query(query_text)<br/>(lazy-load model on first call)
+    BGE-->>API: 384-dim float vector
+
+    API->>SQLite: load_weights()
+    SQLite-->>API: {w1_embedding, w2_skill, w3_salary, w4_location, w5_industry}
+
+    API->>Chroma: cosine ANN query (top 200 candidates)
+    Chroma-->>API: [{job metadata, embedding_sim}, ...]
+
+    API->>API: apply_hard_filters()<br/>(salary, location, visa, job type,<br/>experience cap, excluded industries,<br/>senior/junior flags, non-English titles)
+
+    API->>API: rank_jobs()<br/>weighted linear score per job<br/>  w1*embedding + w2*skill + w3*salary +<br/>  w4*location + w5*industry + w6*experience<br/>  (experience_score: 1.0 if gap≤1yr, 0.75/0.5/0.25 for wider gaps)<br/>+ target-role title bonus (+0.15 unweighted)<br/>+ diversity cap (max 2/company, 3/title)
+    API->>API: slice top_n=20
+
+    API->>Parquet: lookup full description by job_id
+    Parquet-->>API: description text (fallback: parse embed_text)
+
+    API->>API: generate_explanation() per job (rule-based, no LLM)
+    API->>API: generate_flag() per job (visa / experience warnings)
+
+    API-->>FE: {jobs: [...], total_candidates, weights_used}
+
+    FE->>FE: session_state.jobs = jobs
+    FE->>FE: session_state.weights = weights_used
+    FE->>FE: navigate to "Job Matches", st.rerun()
+    FE->>User: Job Matches page with ranked cards

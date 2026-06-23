@@ -1,0 +1,74 @@
+sequenceDiagram
+    actor User
+    participant FE as Streamlit Frontend
+    participant API as FastAPI
+    participant Chroma as ChromaDB
+    participant SQLite as SQLite
+    participant Claude as Claude Haiku
+
+    note over User,Claude: Session Start
+
+    User->>FE: Open app (Profile Setup page loads)
+    FE->>FE: Initialize session_state defaults
+
+    note over User,Claude: Step 1 — Resume Upload
+
+    User->>FE: Drop PDF resume
+    FE->>API: POST /parse-resume
+    API->>Claude: Extract profile fields from PDF text
+    Claude-->>API: Structured profile JSON
+    API-->>FE: profile + raw_text
+    FE->>FE: Pre-fill form, store raw_text for later
+
+    note over User,Claude: Step 2 — Profile Review and Search
+
+    User->>FE: Review/edit form, click "Find My Best Matches"
+    FE->>API: POST /api/search {profile}
+    API->>Chroma: ANN retrieval (top 200)
+    Chroma-->>API: Candidate jobs
+    API->>SQLite: Load scorer weights (defaults on first run)
+    SQLite-->>API: {w1=0.35, w2=0.30, w3=0.15, w4=0.10, w5=0.10}
+    API->>API: Hard filters → Score → Title bonus → Experience proximity → Rank → Top 20
+    API-->>FE: Ranked job list
+    FE->>User: Job Matches page — 20 ranked cards
+
+    note over User,Claude: Step 3 — Feedback Loop
+
+    User->>FE: Click Accept on a job
+    FE->>API: POST /api/feedback {job, action: "accept"}
+    API->>SQLite: Q-Learning update — boost strongest signal weight<br/>(if experience_score was highest → w6_experience += 0.02,<br/>others shrink proportionally after re-normalization)
+    SQLite-->>API: New weights saved
+    API-->>FE: Updated weights
+    FE->>API: POST /api/search (re-rank with new weights)
+    API->>Chroma: ANN retrieval
+    Chroma-->>API: Candidates re-scored — experience-matched jobs rank higher
+    API-->>FE: Re-ranked job list
+    FE->>User: Job Matches page reorders in real time<br/>(only this page is affected — Accepted Jobs and Analytics unchanged)
+
+    User->>FE: Click Reject on another job
+    FE->>API: POST /api/feedback {job, action: "reject"}
+    API->>SQLite: Q-Learning update — decay strongest signal weight<br/>(re-normalize, other weights grow proportionally)
+    SQLite-->>API: New weights saved
+    API-->>FE: Updated weights
+    FE->>API: POST /api/search (re-rank again)
+    API-->>FE: Re-ranked job list
+    FE->>User: Rankings adjust again
+
+    note over User,Claude: Step 4 — Resume Generation
+
+    User->>FE: Click Resume on an accepted job
+    FE->>API: POST /api/generate-resume<br/>{profile, job, matched_skills, original_resume_text}
+    API->>Claude: Tailor original resume to job description
+    Claude-->>API: Rewritten resume JSON
+    API->>API: Diff original vs rewritten (mark changed sections)
+    API->>API: Render PDF (ReportLab)
+    API-->>FE: {pdf_b64, resume_data, changes}
+    FE->>FE: Store in session_state.resumes[job_id]
+    FE->>User: "Done! Go to My Resumes."
+
+    note over User,Claude: Step 5 — Preview and Download
+
+    User->>FE: Navigate to Resume Preview
+    FE->>FE: Render resume_data as styled HTML<br/>Yellow highlights = rewritten sections
+    User->>FE: Click Download PDF
+    FE->>User: PDF saved to local machine

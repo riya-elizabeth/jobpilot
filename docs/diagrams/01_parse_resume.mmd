@@ -1,0 +1,29 @@
+sequenceDiagram
+    actor User
+    participant FE as Streamlit Frontend
+    participant API as FastAPI
+    participant PDF as pdfplumber
+    participant Claude as Claude Haiku
+
+    User->>FE: Upload resume PDF
+    FE->>FE: Check parsed_resume_filename<br/>(prevent re-parse on rerun)
+    FE->>API: POST /parse-resume (multipart PDF bytes)
+    API->>PDF: open PDF in memory, extract_text() per page
+    PDF-->>API: raw_text (joined pages)
+
+    alt raw_text is blank (scanned image)
+        API-->>FE: 200 OK — empty profile + raw_text: ""
+    else text extracted
+        API->>Claude: messages.create(haiku, PARSE_PROMPT, first 3000 chars)
+        Claude-->>API: JSON string (name, title, skills, years_exp, education, target_roles, summary)
+        API->>API: strip markdown fencing (find first { / last })
+        API->>API: parse JSON, normalize lists + int fields
+        API->>API: inject full raw_text (untruncated) into profile dict
+        API-->>FE: 200 OK — profile dict + raw_text
+    end
+
+    FE->>FE: pop raw_text → session_state.uploaded_resume_text
+    FE->>FE: merge remaining fields → session_state.profile
+    FE->>FE: sync parsed skills into skills_ms (dedupe case-insensitive)
+    FE->>FE: set parsed_resume_filename = uploaded.name
+    FE->>User: Form pre-filled, "Resume parsed!" toast

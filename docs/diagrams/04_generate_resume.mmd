@@ -1,0 +1,37 @@
+sequenceDiagram
+    actor User
+    participant FE as Streamlit Frontend
+    participant API as FastAPI
+    participant Claude as Claude Haiku
+    participant RL as ReportLab
+
+    User->>FE: Click Resume (or Generate Resume)
+    FE->>API: POST /api/generate-resume<br/>{profile, job, matched_skills, original_resume_text}
+
+    alt original_resume_text is non-empty (PDF was uploaded)
+        note over API: Path A — Tailored rewrite of original resume
+        API->>Claude: messages.create(haiku)<br/>system: keep structure verbatim<br/>user: original text (up to 4000 chars) + full job description
+        Claude-->>API: JSON string
+        API->>API: strip markdown fencing (first { / last })
+        API->>API: parse → resume_data dict
+        API->>API: _compute_changes(resume_data, original_text)<br/>5-word phrase overlap per summary + each bullet<br/>→ {summary: bool, experience: [[bool,...],...]}
+    else no original resume
+        note over API: Path B — Generate from profile fields
+        API->>Claude: messages.create(haiku)<br/>RESUME_PROMPT (profile + matched_skills +<br/>first 500 chars of job description)
+        Claude-->>API: JSON string
+        API->>API: strip markdown fencing, parse → resume_data dict
+        API->>API: changes = {} (no diff — nothing to compare)
+    end
+
+    API->>RL: render_resume_pdf(resume_data)<br/>letter size, 0.65" margins<br/>sections: name → contact → HR rule →<br/>Summary → Skills → Experience → Education
+    RL-->>API: PDF bytes
+
+    API->>API: base64-encode PDF bytes
+    API-->>FE: {pdf_b64, resume_data, changes}
+
+    FE->>FE: decode pdf_b64 → pdf_bytes
+    FE->>FE: session_state.resumes[job_id] =<br/>{pdf_bytes, resume_text, changes, job_title, company, timestamp}
+    FE->>FE: session_state.resume_job_ids.add(job_id)
+    FE->>FE: session_state.preview_resume_id = job_id
+    FE->>FE: st.rerun()
+    FE->>User: "Done! Go to My Resumes." + button label switches to Regenerate

@@ -1,8 +1,8 @@
-# Environment
+# Environment & secrets
 .env
 *.env
 
-# Data (large files) — patterns use ** to catch nested dirs (e.g. backend/data/)
+# Data (large files)
 **/data/*.parquet
 **/data/*.csv
 chroma_db/
@@ -17,21 +17,65 @@ venv/
 dist/
 build/
 
-# macOS
+# macOS / IDE
 .DS_Store
+.Rhistory
+.vscode/
 
-# Office temp files
-~$*
-
-# Notebooks checkpoints
+# Notebooks
 .ipynb_checkpoints/
 
 # Logs
 *.log
 supervisord.log
 supervisord.pid
+
+# Node (doc generation only)
 node_modules/
+package.json
+package-lock.json
+
+# Archives
 *.zip
 
+# Course lab materials (not part of project source)
 Labs/
 Lecture*/
+
+# Internal / planning notes
+CLAUDE.md
+DAY1_PROGRESS.md
+DAY2_PROGRESS.md
+DEPLOY_PLAN.md
+demo_script.md
+jobpilot_changes.md
+jobpilot_docx_prompt*.md
+"jobpilot_docx_prompt (1).md"
+jobpilot_ui_redesign.md
+jobpilot_upgrades.md
+
+# Doc generation scripts
+generate_*.js
+generate_brief.py
+
+# Generated output docs
+outputs/
+
+# Submission bundles
+submission/
+"submission copy"/
+Elizabeth_Riya_BAX423_Final/
+
+# Course submission documents
+BAX423_*.docx
+BAX423_*.pdf
+
+# Deploy scripts (contain project-specific GCP config)
+deploy.sh
+deploy_backend.sh
+deploy_frontend.sh
+initial_gcloud_setup.sh
+
+# Misc
+backend/brief.pdf
+"Untitled 4.jpg"
